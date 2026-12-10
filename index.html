@@ -4858,7 +4858,7 @@ const CMD_TOURNEE_DEFAUT = [
   { id:"t_vianov_d",  societe:"Vianov",   contact:"David",    fournit:"Sous vide, seulement quand c'est dit (« chez David »)" },
   { id:"t_eurodis_m", societe:"Eurodis",  contact:"Moussa",   fournit:"Chèvre" },
   { id:"t_eurodis_i", societe:"Eurodis",  contact:"Ibrahim",  fournit:"Pieds de veau, têtes d'agneau rouges, langues de bœuf" },
-  { id:"t_taron_l",   societe:"Taron",    contact:"Louis",    fournit:"Volaille", cumul:true }, // message : tous les produits additionnés, pas par client
+  { id:"t_taron_l",   societe:"Taron",    contact:"Louis",    contact2:"Alpha", fournit:"Volaille", cumul:true }, // message : tous les produits additionnés, pas par client
   { id:"t_taron_v",   societe:"Taron",    contact:"Valéry",   fournit:"Chevreau", cumul:true },
   { id:"t_nadaud",    societe:"Nadaud",   contact:"Ibrahim",  fournit:"Abats (sauf ceux d'Eurodis), sous vide" }
 ];
@@ -4870,7 +4870,10 @@ function cmdTournee(){
   return out;
 }
 function cmdFourn(id){ return cmdTournee().find(x=>x.id===id) || null; }
-function cmdFournName(id){ const f = cmdFourn(id); return f ? f.societe + " (" + f.contact + ")" : ""; }
+// 2e personne du fournisseur (ex. Taron : Louis et Alpha) : le message leur est adressé à tous les deux
+function cmdNom2(id){ const f = cmdFourn(id); if(!f) return ""; const c = (state.cmdContacts||{})[id] || {}; return (c.nom2 !== undefined ? c.nom2 : (f.contact2 || "")).trim(); }
+function cmdNoms(id){ const f = cmdFourn(id); if(!f) return ""; const n2 = cmdNom2(id); return f.contact + (n2 ? " et " + n2 : ""); }
+function cmdFournName(id){ const f = cmdFourn(id); return f ? f.societe + " (" + cmdNoms(id) + ")" : ""; }
 // Fournisseur habituel d'une ligne, d'après le produit et sa catégorie
 function cmdRoute(l){
   const txt = cmdNorm((l.produit||"") + " " + (l.entendu||""));
@@ -4935,7 +4938,8 @@ function cmdApplyDefaultFourn(l){
 function cmdFournVocab(){
   const out = [];
   cmdTournee().forEach(f=>{ if(!out.some(x=>x.nom===f.societe)) out.push({ id:"co:"+f.societe, nom:f.societe }); });
-  cmdTournee().forEach(f=>{ if(cmdTournee().filter(x=>cmdNorm(x.contact)===cmdNorm(f.contact)).length===1) out.push({ id:f.id, nom:f.contact }); });
+  const tous = []; cmdTournee().forEach(f=>{ tous.push({ id:f.id, nom:f.contact }); const n2 = cmdNom2(f.id); if(n2) tous.push({ id:f.id, nom:n2 }); });
+  tous.forEach(x=>{ if(tous.filter(y=>cmdNorm(y.nom)===cmdNorm(x.nom)).length===1) out.push(x); });
   return out;
 }
 function cmdOfDate(){ return ensureCommandes().filter(c=>c.date===cmdView.date); }
@@ -5135,7 +5139,7 @@ function cmdRecapText(g){
   }else{
     corps = g.liste.map(cl=>cmdClientCourt(cl.id, cl.nom) + "\n" + cl.lignes.map(l=>cmdLigneMsg(l.qty, l.unite, l.produit)).join("\n")).join("\n\n");
   }
-  return `Bonjour${f ? " " + f.contact : ""}\nCde pour ${cmdJourDate(cmdView.date)}\n\n${corps}\n\nMerci`;
+  return `Bonjour${f ? " " + cmdNoms(f.id) : ""}\nCde pour ${cmdJourDate(cmdView.date)}\n\n${corps}\n\nMerci`;
 }
 // Petit formulaire pour ajouter une ligne à la main chez un fournisseur (oubli, erreur, rajout)
 // Numéros des contacts fournisseurs (saisis une fois, synchronisés) et canal : WhatsApp ou SMS
@@ -5148,22 +5152,22 @@ function cmdSendHref(g){
   return "https://wa.me/" + cmdTelIntl(c.tel) + "?text=" + txt;
 }
 // Aperçu du message avant envoi : on peut le relire et le modifier, puis l'envoyer ou le copier
-function cmdHrefFor(fid, texte){
-  const c = cmdContact(fid); if(!c.tel) return "#";
+function cmdHrefFor(fid, texte, deux){
+  const c0 = cmdContact(fid); const c = deux ? { tel:c0.tel2||"", canal:c0.canal } : c0; if(!c.tel) return "#";
   const txt = encodeURIComponent(texte);
   if(c.canal!=="whatsapp"){ const ios = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent); return "sms:" + String(c.tel).replace(/[^0-9+]/g,"") + (ios ? "&" : "?") + "body=" + txt; }
   return "https://wa.me/" + cmdTelIntl(c.tel) + "?text=" + txt;
 }
 function cmdPreviewHtml(g){
-  const fk = g.fournisseurId; const c = cmdContact(fk); const txt = cmdRecapText(g);
-  const lab = c.tel ? (c.canal!=="whatsapp" ? "💬 Envoyer par SMS" : "🟢 Envoyer sur WhatsApp") : "📤 Envoyer";
+  const fk = g.fournisseurId; const f = cmdFourn(fk); const c = cmdContact(fk); const txt = cmdRecapText(g); const n2 = cmdNom2(fk);
+  const via = c.canal!=="whatsapp" ? "💬 SMS" : "🟢 WhatsApp";
+  const btn = (deux, nom) => `<a class="btn btn-sm btn-accent btn-block cmd-send" data-deux="${deux?1:""}" href="${cmdH(cmdHrefFor(fk, txt, deux))}" target="_blank" rel="noopener" data-action="cmdSend" data-fk="${fk}">${via} à ${cmdH(nom)}</a>`;
   return `<div class="cmd-preview">
-    <label>Message pour ${cmdH(cmdFourn(fk).contact)} (vous pouvez le modifier)</label>
+    <label>Message pour ${cmdH(cmdNoms(fk))} (vous pouvez le modifier)</label>
     <textarea id="cmdPrevTxt" rows="${Math.min(18, txt.split("\n").length + 1)}" style="width:100%">${cmdH(txt)}</textarea>
-    <div class="row" style="margin-top:8px">
-      <div><a class="btn btn-sm btn-accent btn-block cmd-send" id="cmdPrevSend" href="${cmdH(cmdHrefFor(fk, txt))}" target="_blank" rel="noopener" data-action="cmdSend" data-fk="${fk}">${lab}</a></div>
-      <div><button class="btn btn-sm btn-block" data-action="cmdCopyPrev">📋 Copier</button></div>
-    </div>
+    ${btn(false, f.contact)}
+    ${n2 ? btn(true, n2) : ""}
+    <button class="btn btn-sm btn-block" data-action="cmdCopyPrev">📋 Copier</button>
     <button class="btn btn-sm btn-ghost btn-block" data-action="cmdPreviewClose">Fermer</button>
   </div>`;
 }
@@ -5172,7 +5176,8 @@ function cmdContactsHtml(){
   return `<div class="card cmd-card cmd-fcard"><button class="cmd-fhead" data-action="cmdContactsToggle"><span class="cmd-chev">${open?"▾":"▸"}</span><strong>📞 Fournisseurs et numéros</strong><span class="sub">${T.filter(f=>cmdContact(f.id).tel).length}/${T.length} numéros</span></button>
     ${open ? T.map(f=>{ const c = cmdContact(f.id); const extra = cmdExtras().some(x=>x.id===f.id); return `<div class="cmd-rec" data-contact="${f.id}"><div class="cmd-rl"><strong>${cmdH(cmdFournName(f.id))}</strong>${extra ? `<button class="cmd-x" data-action="cmdFournDel" data-fid="${f.id}" title="Supprimer ce fournisseur">✕</button>` : ""}</div>
       <div class="row"><div><input type="tel" inputmode="tel" placeholder="06 12 34 56 78" value="${cmdH(c.tel)}" data-cf="tel"></div>
-      <div style="max-width:150px"><select data-cf="canal"><option value="sms" ${c.canal!=="whatsapp"?"selected":""}>SMS</option><option value="whatsapp" ${c.canal==="whatsapp"?"selected":""}>WhatsApp</option></select></div></div></div>`; }).join("") + `
+      <div style="max-width:150px"><select data-cf="canal"><option value="sms" ${c.canal!=="whatsapp"?"selected":""}>SMS</option><option value="whatsapp" ${c.canal==="whatsapp"?"selected":""}>WhatsApp</option></select></div></div>
+      <div class="row"><div style="max-width:150px"><input type="text" placeholder="2e personne" value="${cmdH(cmdNom2(f.id))}" data-cf="nom2"></div><div><input type="tel" inputmode="tel" placeholder="Son numéro (facultatif)" value="${cmdH(c.tel2||"")}" data-cf="tel2"></div></div></div>`; }).join("") + `
       <div class="cmd-add" data-addform="1">
         <strong>+ Nouveau fournisseur</strong>
         <div class="row"><div><label>Société</label><input type="text" id="cmdNfSoc" placeholder="Ex. : Bigard"></div><div><label>Contact (prénom)</label><input type="text" id="cmdNfCon" placeholder="Ex. : Marc"></div></div>
@@ -5264,7 +5269,8 @@ function initCommandes(){
   root.addEventListener("click", e=>{
     const send = e.target.closest("a[data-action=cmdSend]");
     if(send){
-      if(!cmdContact(send.dataset.fk).tel){ e.preventDefault(); cmdView.contactsOpen = true; cmdView.msg = "Ajoutez d'abord le numéro de " + cmdFourn(send.dataset.fk).contact + " dans « 📞 Numéros des fournisseurs » (en bas de la liste)."; renderCommandes(); const m = document.getElementById("cmdMsg"); if(m) m.scrollIntoView({block:"center"}); }
+      const deux = !!send.dataset.deux; const cc = cmdContact(send.dataset.fk);
+      if(!(deux ? cc.tel2 : cc.tel)){ e.preventDefault(); cmdView.contactsOpen = true; cmdView.msg = "Ajoutez d'abord le numéro de " + (deux ? cmdNom2(send.dataset.fk) : cmdFourn(send.dataset.fk).contact) + " dans « 📞 Fournisseurs et numéros » (en bas de la liste)."; renderCommandes(); const m = document.getElementById("cmdMsg"); if(m) m.scrollIntoView({block:"center"}); }
       return;
     }
     const t = e.target.closest("button"); if(!t) return;
@@ -5320,7 +5326,7 @@ function initCommandes(){
     scheduleAutoPush(); renderCommandes();
   });
   root.addEventListener("input", e=>{
-    if(e.target.id==="cmdPrevTxt"){ const a = document.getElementById("cmdPrevSend"); if(a) a.href = cmdHrefFor(a.dataset.fk, e.target.value); }
+    if(e.target.id==="cmdPrevTxt") document.querySelectorAll(".cmd-preview a.cmd-send").forEach(a=>{ a.href = cmdHrefFor(a.dataset.fk, e.target.value, !!a.dataset.deux); });
   });
   root.addEventListener("change", e=>{
     const t = e.target;
