@@ -4566,7 +4566,7 @@ function cmdTokens(t){
     .split(/\s+/).filter(Boolean);
 }
 // Mots significatifs d'un nom (produit, client, fournisseur)
-const CMD_SYNONYMES = [[/\btesticules?\b/g,"rognon blanc"],[/\bpanses?\b/g,"pansette"],[/\bcarcasses?\b(?! de (porc|cochon))/g,""],[/\b(becu|be cu|b c u|bcu) ?(h|ache|hache)\b|\bb c u h\b/g,"bcuh"],[/\bbecu\b|\bbe cu\b|\bb c u\b/g,"bcu"],[/\bfilets? mignons?\b/g,"filet mignon"],[/\bsans poitrines?\b/g,"s/p"],[/\bfamilles? h?all?al\b|\bfamily h?all?al\b/g,"familihalal"],[/\bf ?m ?p\b|\bf m p\b|\beffe? ?(em|aime) ?pe\b/g,"filet mignon de porc"],[/\bzou ?zou\b|\bzu zu\b|\bzouzous?\b/g,"zuzu"],[/\br m p\b|\bher? m p\b/g,"rmp"],[/\bb 2 m m?\b|\bb deux m m?\b|\bbe deux m\b/g,"b2m"],[/\bsans os\b/g,"s/os"],[/\bsans peau\b/g,"s/px"],[/\bavec os\b/g,"a/os"]];
+const CMD_SYNONYMES = [[/\btesticules?\b/g,"rognon blanc"],[/\bpanses?\b/g,"pansette"],[/\bcarcasses?\b(?! de (porc|cochon))/g,""],[/\b(becu|be cu|b c u|bcu) ?(h|ache|hache)\b|\bb c u h\b/g,"bcuh"],[/\bbecu\b|\bbe cu\b|\bb c u\b/g,"bcu"],[/\bfilets? mignons?\b/g,"filet mignon"],[/\bsans poitrines?\b/g,"s/p"],[/\bfamilles? h?all?al\b|\bfamily h?all?al\b/g,"familihalal"],[/\bf ?m ?p\b|\bf m p\b|\beffe? ?(em|aime) ?pe\b/g,"filet mignon de porc"],[/\bzou ?zou\b|\bzu zu\b|\bzouzous?\b/g,"zuzu"],[/\br m p\b|\bher? m p\b/g,"rmp"],[/\bb 2 m m?\b|\bb deux m m?\b|\bbe deux m\b/g,"b2m"],[/\bsans os\b/g,"s/os"],[/\bsans (?:peau|peaux|pots?|po|paux)\b/g,"s/px"],[/\bcrop\b/g,"crops"],[/\bavec os\b/g,"a/os"]];
 // Erreurs fréquentes de la dictée : « 2 foies de veau » → « 2x2 veau » / « 2 fois de veau » ; « pansette » → « panse 7 »
 const CMD_DICTEE = [
   [/(\d+(?:[.,]\d+)?)\s*x\s*(?:2|de|deux|d)\s+(veau|agneau|genisse|boeuf|volaille|porc|lapin|canard|poulet)/g, "$1 foie de $2"],
@@ -4850,7 +4850,7 @@ function cmdPurge(){
   if(state.commandes.length !== avant) scheduleAutoPush();
 }
 // Tournée des fournisseurs, dans l'ordre où elle est faite, et ce que chacun fournit.
-const CMD_TOURNEE = [
+const CMD_TOURNEE_DEFAUT = [
   { id:"t_grg",       societe:"GRG",      contact:"JC",       fournit:"Veau" },
   { id:"t_grg_g",     societe:"GRG",      contact:"Gabriel",  fournit:"Carcasse de porc (rare)" },
   { id:"t_deplanche", societe:"Deplanche",contact:"Sébastien",fournit:"Bœuf" },
@@ -4862,7 +4862,14 @@ const CMD_TOURNEE = [
   { id:"t_taron_v",   societe:"Taron",    contact:"Valéry",   fournit:"Chevreau", cumul:true },
   { id:"t_nadaud",    societe:"Nadaud",   contact:"Ibrahim",  fournit:"Abats (sauf ceux d'Eurodis), sous vide" }
 ];
-function cmdFourn(id){ return CMD_TOURNEE.find(x=>x.id===id) || null; }
+// Fournisseurs ajoutés à la main (Prise de commande → Par fournisseur → Fournisseurs et numéros), placés après un fournisseur choisi
+function cmdExtras(){ if(!Array.isArray(state.cmdFournExtra)) state.cmdFournExtra = []; return state.cmdFournExtra; }
+function cmdTournee(){
+  const out = CMD_TOURNEE_DEFAUT.slice();
+  cmdExtras().forEach(x=>{ const i = x.apres ? out.findIndex(f=>f.id===x.apres) : -1; if(i>=0) out.splice(i+1, 0, x); else out.push(x); });
+  return out;
+}
+function cmdFourn(id){ return cmdTournee().find(x=>x.id===id) || null; }
 function cmdFournName(id){ const f = cmdFourn(id); return f ? f.societe + " (" + f.contact + ")" : ""; }
 // Fournisseur habituel d'une ligne, d'après le produit et sa catégorie
 function cmdRoute(l){
@@ -4914,7 +4921,7 @@ function cmdApplyDefaultFourn(l){
     if(cmdFourn(l.fournisseurId)) return;
     // société dite (« chez Eurodis ») : on prend le bon contact si elle en a plusieurs
     const soc = String(l.fournisseurId||"").replace(/^co:/,"");
-    const said = CMD_TOURNEE.find(f=>f.societe===soc);
+    const said = cmdTournee().find(f=>f.societe===soc);
     l.fournisseurId = said ? said.id : null;
     if(said && r && cmdFourn(r).societe===said.societe) l.fournisseurId = r;
     else if(said && said.societe==="Eurodis") l.fournisseurId = r==="t_eurodis_m" ? "t_eurodis_m" : (/chevre/.test(cmdNorm(l.produit)) ? "t_eurodis_m" : "t_eurodis_i");
@@ -4927,8 +4934,8 @@ function cmdApplyDefaultFourn(l){
 // Noms reconnus à la voix : la société (« chez Eurodis ») ou le contact s'il est unique (« chez Moussa »)
 function cmdFournVocab(){
   const out = [];
-  CMD_TOURNEE.forEach(f=>{ if(!out.some(x=>x.nom===f.societe)) out.push({ id:"co:"+f.societe, nom:f.societe }); });
-  CMD_TOURNEE.forEach(f=>{ if(CMD_TOURNEE.filter(x=>cmdNorm(x.contact)===cmdNorm(f.contact)).length===1) out.push({ id:f.id, nom:f.contact }); });
+  cmdTournee().forEach(f=>{ if(!out.some(x=>x.nom===f.societe)) out.push({ id:"co:"+f.societe, nom:f.societe }); });
+  cmdTournee().forEach(f=>{ if(cmdTournee().filter(x=>cmdNorm(x.contact)===cmdNorm(f.contact)).length===1) out.push({ id:f.id, nom:f.contact }); });
   return out;
 }
 function cmdOfDate(){ return ensureCommandes().filter(c=>c.date===cmdView.date); }
@@ -4967,6 +4974,19 @@ function cmdAnalyseEtAjoute(){
   scheduleAutoPush(); renderCommandes();
 }
 
+// La reconnaissance vocale ajoute des virgules que l'on n'a pas dites et se trompe sur quelques mots du métier :
+// on corrige le texte dicté avant de l'afficher.
+const CMD_FIX_DICTEE = [
+  [/,/g, " "],
+  [/\bsans (?:pots?|po|peaux|paux|peau x)\b/gi, "sans peau"],
+  [/\b(\d+)\s*crops?\b/gi, "$1 crops"], [/\bcrop\b/gi, "crops"], [/\bcroc?ks?\b/gi, "crops"],
+  [/\b(?:danilo|danio|dagneau|danieau)\b/gi, "d'agneau"],
+  [/\bpan(?:se)?s?\s*(?:7|sept)s?\b/gi, "pansette"],
+  [/(\d+(?:[.,]\d+)?)\s*x\s*(?:2|de|deux)\s+veau\b/gi, "$1 foies de veau"],
+  [/\b(?:fois|foi)\s+(?:2|de|deux|d)\s+veau\b/gi, "foie de veau"],
+  [/\s{2,}/g, " "]
+];
+function cmdFixDictee(t){ let x = String(t||""); CMD_FIX_DICTEE.forEach(([r,v])=>{ x = x.replace(r,v); }); return x; }
 function cmdToggleMic(){
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if(!SR) return;
@@ -4980,7 +5000,7 @@ function cmdToggleMic(){
     let interim = "";
     for(let i=e.resultIndex;i<e.results.length;i++){
       const t = e.results[i][0].transcript;
-      if(e.results[i].isFinal) finals += t + " "; else interim += t;
+      if(e.results[i].isFinal) finals += cmdFixDictee(t) + " "; else interim += cmdFixDictee(t);
     }
     ta.value = base + finals + interim;
   };
@@ -5004,7 +5024,7 @@ function cmdRenderMsg(){ const m = document.getElementById("cmdMsg"); if(m){ m.t
 
 function cmdLigneHtml(cmd, l){
   if(l.fournisseurId && !cmdFourn(l.fournisseurId)){ l.fournisseurId = null; cmdApplyDefaultFourn(l); }
-  const fOpts = `<option value="">— Fournisseur à choisir —</option>` + CMD_TOURNEE.map(f=>`<option value="${f.id}" ${f.id===l.fournisseurId?"selected":""}>${cmdH(f.societe+" ("+f.contact+")")}</option>`).join("");
+  const fOpts = `<option value="">— Fournisseur à choisir —</option>` + cmdTournee().map(f=>`<option value="${f.id}" ${f.id===l.fournisseurId?"selected":""}>${cmdH(f.societe+" ("+f.contact+")")}</option>`).join("");
   const unites = ["", "kg", "carton", "pièce", "sac", "barquette"];
   if(l.unite==="colis") l.unite = "carton"; // anciennes lignes
   return `<div class="cmd-line${l.aVerifier?" cmd-warn":""}" data-cmd="${cmd.id}" data-l="${l.id}">
@@ -5067,7 +5087,7 @@ function cmdRecap(){
       const q = numOf(l.qty); if(q>0) t.total += q; else t.sansQte = true; t.n++;
     });
   });
-  const rk = id => id==="" ? -1 : CMD_TOURNEE.findIndex(f=>f.id===id);
+  const rk = id => id==="" ? -1 : cmdTournee().findIndex(f=>f.id===id);
   return Object.values(groups).sort((a,b)=> rk(a.fournisseurId) - rk(b.fournisseurId)).map(g=>{
     g.liste = Object.values(g.clients).sort((a,b)=>(a.rank<0?999:a.rank)-(b.rank<0?999:b.rank));
     g.cumuls = Object.values(g.totaux).filter(t=>t.n>1); // produit commandé par plusieurs clients : total à acheter
@@ -5148,15 +5168,22 @@ function cmdPreviewHtml(g){
   </div>`;
 }
 function cmdContactsHtml(){
-  const open = cmdView.contactsOpen;
-  return `<div class="card cmd-card cmd-fcard"><button class="cmd-fhead" data-action="cmdContactsToggle"><span class="cmd-chev">${open?"▾":"▸"}</span><strong>📞 Numéros des fournisseurs</strong><span class="sub">${CMD_TOURNEE.filter(f=>cmdContact(f.id).tel).length}/${CMD_TOURNEE.length} renseignés</span></button>
-    ${open ? CMD_TOURNEE.map(f=>{ const c = cmdContact(f.id); return `<div class="cmd-rec" data-contact="${f.id}"><div style="font-weight:700">${cmdH(cmdFournName(f.id))}</div>
+  const open = cmdView.contactsOpen; const T = cmdTournee();
+  return `<div class="card cmd-card cmd-fcard"><button class="cmd-fhead" data-action="cmdContactsToggle"><span class="cmd-chev">${open?"▾":"▸"}</span><strong>📞 Fournisseurs et numéros</strong><span class="sub">${T.filter(f=>cmdContact(f.id).tel).length}/${T.length} numéros</span></button>
+    ${open ? T.map(f=>{ const c = cmdContact(f.id); const extra = cmdExtras().some(x=>x.id===f.id); return `<div class="cmd-rec" data-contact="${f.id}"><div class="cmd-rl"><strong>${cmdH(cmdFournName(f.id))}</strong>${extra ? `<button class="cmd-x" data-action="cmdFournDel" data-fid="${f.id}" title="Supprimer ce fournisseur">✕</button>` : ""}</div>
       <div class="row"><div><input type="tel" inputmode="tel" placeholder="06 12 34 56 78" value="${cmdH(c.tel)}" data-cf="tel"></div>
-      <div style="max-width:150px"><select data-cf="canal"><option value="sms" ${c.canal!=="whatsapp"?"selected":""}>SMS</option><option value="whatsapp" ${c.canal==="whatsapp"?"selected":""}>WhatsApp</option></select></div></div></div>`; }).join("") : ""}
+      <div style="max-width:150px"><select data-cf="canal"><option value="sms" ${c.canal!=="whatsapp"?"selected":""}>SMS</option><option value="whatsapp" ${c.canal==="whatsapp"?"selected":""}>WhatsApp</option></select></div></div></div>`; }).join("") + `
+      <div class="cmd-add" data-addform="1">
+        <strong>+ Nouveau fournisseur</strong>
+        <div class="row"><div><label>Société</label><input type="text" id="cmdNfSoc" placeholder="Ex. : Bigard"></div><div><label>Contact (prénom)</label><input type="text" id="cmdNfCon" placeholder="Ex. : Marc"></div></div>
+        <label>Place dans la tournée</label><select id="cmdNfApres"><option value="">À la fin</option>${T.map(f=>`<option value="${f.id}">Après ${cmdH(cmdFournName(f.id))}</option>`).join("")}</select>
+        <button class="btn btn-sm btn-accent btn-block" data-action="cmdFournAdd">Ajouter le fournisseur</button>
+        <div class="sub" id="cmdNfMsg"></div>
+      </div>` : ""}
   </div>`;
 }
 function cmdAddFormHtml(fid){
-  const fOpts = CMD_TOURNEE.map(f=>`<option value="${f.id}" ${f.id===fid?"selected":""}>${cmdH(cmdFournName(f.id))}</option>`).join("");
+  const fOpts = cmdTournee().map(f=>`<option value="${f.id}" ${f.id===fid?"selected":""}>${cmdH(cmdFournName(f.id))}</option>`).join("");
   const cOpts = `<option value="">— Client —</option>` + sortedClients().filter(c=>(c.nom||"").trim()).map(c=>`<option value="${c.id}">${cmdH(cmdClientCourt(c.id, c.nom) !== c.nom ? cmdClientCourt(c.id, c.nom) + " · " + c.nom : c.nom)}</option>`).join("");
   return `<div class="cmd-add" data-addform="1">
     ${fid ? `<input type="hidden" id="cmdAddF" value="${fid}">` : `<label>Fournisseur</label><select id="cmdAddF">${fOpts}</select>`}
@@ -5257,6 +5284,19 @@ function initCommandes(){
     else if(a==="cmdPreview"){ cmdView.preview = t.dataset.fk; return renderCommandes(); }
     else if(a==="cmdPreviewClose"){ cmdView.preview = null; return renderCommandes(); }
     else if(a==="cmdCopyPrev"){ const ta = document.getElementById("cmdPrevTxt"); if(ta) cmdCopy(ta.value, t); return; }
+    else if(a==="cmdFournAdd"){
+      const soc = document.getElementById("cmdNfSoc").value.trim(), con = document.getElementById("cmdNfCon").value.trim(), apres = document.getElementById("cmdNfApres").value;
+      if(!soc || !con){ document.getElementById("cmdNfMsg").textContent = "Écrivez la société et le prénom du contact."; return; }
+      if(cmdTournee().some(f=>cmdNorm(f.societe)===cmdNorm(soc) && cmdNorm(f.contact)===cmdNorm(con))){ document.getElementById("cmdNfMsg").textContent = "Ce fournisseur existe déjà."; return; }
+      cmdExtras().push({ id:"t_x"+Date.now().toString(36), societe:soc, contact:con, fournit:"Ajouté à la main", apres });
+    }
+    else if(a==="cmdFournDel"){
+      const fid = t.dataset.fid; const f = cmdFourn(fid);
+      const n = ensureCommandes().reduce((s,c)=>s+c.lignes.filter(l=>l.fournisseurId===fid).length,0);
+      if(!confirm(`Supprimer ${f ? cmdFournName(fid) : "ce fournisseur"} ?` + (n ? ` Ses ${n} ligne(s) de commande passeront dans « Fournisseur à choisir ».` : ""))) return;
+      state.cmdFournExtra = cmdExtras().filter(x=>x.id!==fid);
+      ensureCommandes().forEach(c=>c.lignes.forEach(l=>{ if(l.fournisseurId===fid){ l.fournisseurId = null; l.fournisseurChoisi = false; } }));
+    }
     else if(a==="cmdContactsToggle"){ cmdView.contactsOpen = !cmdView.contactsOpen; return renderCommandes(); }
     else if(a==="cmdToggleF"){ const fk = t.dataset.fk; if(cmdView.openF.has(fk)) cmdView.openF.delete(fk); else cmdView.openF.add(fk); return renderCommandes(); }
     else if(a==="cmdAddOpen"){ cmdView.addF = t.dataset.fk; if(t.dataset.fk!=="*") cmdView.openF.add(t.dataset.fk); return renderCommandes(); }
