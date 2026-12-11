@@ -2717,6 +2717,9 @@ function productFields(p){
     <div class="row">
       <div><label>Désignation</label><input type="text" value="${esc(p.designation)}" data-f="designation"></div>
     </div>
+    <div class="row">
+      <div><label>Fournisseur</label><input type="text" list="fournList" value="${esc(p.fournisseur||"")}" data-f="fournisseur" placeholder="GRG, Nadaud, Eurodis…"></div>
+    </div>
     <div class="card-actions" style="margin:6px 0">
       <button type="button" class="btn btn-sm ${p.rupture?"btn-accent":""}" data-action="toggleRupture">${p.rupture?"🚫 RUPTURE : touchez pour annuler":"🚫 Rupture : produit commandé, non vendu"}</button>
       <button type="button" class="btn btn-sm ${p.offert?"btn-accent":""}" data-action="toggleOffert">${p.offert?"🎁 OFFERT : touchez pour annuler":"🎁 Offert : donné au client, non facturé"}</button>
@@ -3036,6 +3039,7 @@ function computeTourneeSummary(){
 }
 function renderTourneeSummary(){
   renderTourneeBars();
+  try{ ensureFournList(); }catch(e){}
   const el = document.getElementById("tourneeSummary");
   if(!el) return;
   const { poidsTotal, prixTotal } = computeTourneeSummary();
@@ -3050,7 +3054,38 @@ function renderTourneeSummary(){
         <div class="meta" style="margin-top:2px">hors frais de livraison</div>
       </div>
     </div>
+    ${tourneeFournHtml()}
   `;
+}
+// Détail du poids de la tournée par fournisseur (produits à la pièce comptés à part).
+function tourneeFournKey(v){ return String(v||"").trim().replace(/\s+/g," "); }
+function tourneeFournHtml(){
+  const m = {};
+  state.products.forEach(p=>{
+    if(p.rupture) return;
+    const k = tourneeFournKey(p.fournisseur) || "Sans fournisseur";
+    const nk = k.toLowerCase();
+    const b = m[nk] = m[nk] || { nom:k, kg:0, pcs:0, lignes:0 };
+    b.lignes++;
+    if(p.venduPiece) b.pcs += numOf(p.piece) || 0; else b.kg += numOf(p.poids) || 0;
+  });
+  const list = Object.values(m).sort((a,b)=> (a.nom==="Sans fournisseur") - (b.nom==="Sans fournisseur") || b.kg - a.kg);
+  if(!list.length) return "";
+  return `<div style="border-top:1px solid rgba(127,127,127,.25);margin-top:8px;padding-top:8px">
+    <div class="meta" style="margin-bottom:4px">Poids par fournisseur</div>
+    ${list.map(b=>`<div style="display:flex;justify-content:space-between;gap:10px;padding:2px 0">
+      <span>${esc(b.nom)}</span>
+      <span style="font-weight:600;white-space:nowrap">${b.kg.toFixed(2)} kg${b.pcs ? ` <span class="meta">+ ${b.pcs} pièce${b.pcs>1?"s":""}</span>` : ""}</span>
+    </div>`).join("")}
+  </div>`;
+}
+// Liste des fournisseurs déjà utilisés, proposée quand on tape le fournisseur d'un produit.
+function ensureFournList(){
+  let dl = document.getElementById("fournList");
+  if(!dl){ dl = document.createElement("datalist"); dl.id = "fournList"; document.body.appendChild(dl); }
+  const noms = new Set(["GRG","Nadaud Delahaye","Eurodis","Vianov","Avigros"]);
+  (state.products||[]).forEach(p=>{ const k = tourneeFournKey(p.fournisseur); if(k) noms.add(k); });
+  dl.innerHTML = [...noms].map(n=>`<option value="${esc(n)}"></option>`).join("");
 }
 
 // Vue d'ensemble en direct de la tournée (pour Pascal, pendant qu'Arthur saisit les
@@ -3172,7 +3207,7 @@ function renderProducts(){
       if(f==="designation"){ const rr = e.target.closest(".card").querySelector('[data-role="raceRow"]'); if(rr) rr.style.display = isBcuName(p.designation) ? "" : "none"; }
       scheduleAutoPush();
       setTimeout(()=>updateMargeInfo(e.target.closest(".card"), p), 0); // après les ajustements ci-dessous
-      if(f==="poids" || f==="piece" || f==="prixHT" || f==="venduPiece"){ renderTourneeSummary(); updateGroupChips(); }
+      if(f==="poids" || f==="piece" || f==="prixHT" || f==="venduPiece" || f==="fournisseur"){ renderTourneeSummary(); updateGroupChips(); }
       // Seul le changement de client doit rafraîchir l'affichage (étiquette client) ;
       // pour les autres champs texte, on ne reconstruit pas la liste pour ne pas
       // faire perdre le focus/clavier à chaque lettre tapée.
@@ -3325,7 +3360,7 @@ document.getElementById("addProductBtn").addEventListener("click", ()=> addProdu
       const ex = state.products.find(p=>p.clientId===c.id && !usedIds.has(p.id) && !createdIds.has(p.id) && normN(p.designation) && normN(p.designation)===normN(it.designation));
       if(ex){
         usedIds.add(ex.id);
-        ["lot","origine","nabt","atelier","trace","datePeremption","prixAchatKg","race"].forEach(f=>{ if(txt(it[f]) !== "") ex[f] = txt(it[f]); });
+        ["fournisseur","lot","origine","nabt","atelier","trace","datePeremption","prixAchatKg","race"].forEach(f=>{ if(txt(it[f]) !== "") ex[f] = txt(it[f]); });
         if(txt(it.poids) !== "" && !txt(ex.poids)) ex.poids = txt(it.poids);
         // Quantité / colis et nombre de pièces : ce qui est écrit sur le bon fournisseur fait foi.
         if(txt(it.qty) !== "" || txt(it.piece) !== "") ex.qty = txt(it.qty) !== "" ? txt(it.qty) : txt(it.piece);
@@ -3347,7 +3382,7 @@ document.getElementById("addProductBtn").addEventListener("click", ()=> addProdu
       created.push(txt(it.designation) + " (" + c.nom + ")");
       const newPid = newId(); createdIds.add(newPid);
       state.products.push({
-        id:newPid, clientId:c.id, designation:txt(it.designation), famille:txt(it.famille), qty: txt(it.qty) !== "" ? txt(it.qty) : txt(it.piece),
+        id:newPid, clientId:c.id, designation:txt(it.designation), fournisseur:txt(it.fournisseur), famille:txt(it.famille), qty: txt(it.qty) !== "" ? txt(it.qty) : txt(it.piece),
         poids:txt(it.poids), piece:txt(it.piece), prixHT:catPrix, lot:txt(it.lot), origine:txt(it.origine),
         nabt:txt(it.nabt), atelier:txt(it.atelier), trace:txt(it.trace), datePeremption:txt(it.datePeremption),
         prixAchatKg:txt(it.prixAchatKg), halal: it.halal==null ? isPfcHalalClient(c.id) : !!it.halal || isPfcHalalClient(c.id),
