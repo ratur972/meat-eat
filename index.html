@@ -3120,6 +3120,7 @@ function renderApercu(){
         <div><div style="font-size:1.3rem;font-weight:700">${prixTotal.toFixed(2)} € HT</div><div class="meta" style="margin-top:2px">produits (hors frais livraison)</div></div>
         <div><div style="font-size:1.3rem;font-weight:700">${totalFacture.toFixed(2)} € HT</div><div class="meta" style="margin-top:2px">déjà facturé (${bonsToday.length} bon${bonsToday.length===1?"":"s"})</div></div>
       </div>
+      ${tourneeFournHtml()}
     </div>
 
     <h3 style="margin:14px 0 6px">Avancement par client</h3>
