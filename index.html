@@ -2730,7 +2730,7 @@ function productFields(p){
     </div>
     <div class="chkline"><input type="checkbox" ${p.venduPiece?"checked":""} data-f="venduPiece"><span>Vendu à la pièce (pas de poids)</span></div>
     <div class="row">
-      <div><label data-role="pvLabel">Prix de vente HT / kg (client)</label><input type="number" step="0.01" inputmode="decimal" value="${esc(p.prixHT)}" data-f="prixHT"></div>
+      <div><label data-role="pvLabel">Prix de vente HT / kg (client)</label><input type="text" inputmode="decimal" value="${esc(p.prixHT)}" data-f="prixHT"></div>
       <div><label data-role="paLabel">Prix d'achat HT / kg (fournisseur)</label><input type="text" inputmode="decimal" value="${esc(p.prixAchatKg)}" data-f="prixAchatKg"></div>
     </div>
     <div class="chkline"><input type="checkbox" ${p.promo?"checked":""} data-f="promo"><span>🏷️ Promo (« PROMO » en gras sous le prix sur le bon)</span></div>
@@ -3687,7 +3687,7 @@ function renderOrderArea(){
         <div class="row" style="margin-top:8px">
           <div><label>Qté</label><input type="text" value="${esc(l.qty)}" data-f="qty"></div>
           <div><label>Poids</label><input type="text" value="${esc(l.poids)}" data-f="poids" placeholder="laisser vide si à la pièce" ${l.venduPiece?"disabled":""}></div>
-          <div><label>Prix HT ${l.venduPiece?"/ pièce":"/ kg"}</label><input type="number" step="0.01" value="${esc(l.prixHT)}" data-f="prixHT"></div>
+          <div><label>Prix HT ${l.venduPiece?"/ pièce":"/ kg"}</label><input type="text" inputmode="decimal" value="${esc(l.prixHT)}" data-f="prixHT"></div>
         </div>
         <div class="chkline"><input type="checkbox" ${l.venduPiece?"checked":""} data-f="venduPiece"><span>Vendu à la pièce (pas de poids)</span></div>
         <div class="chkline"><input type="checkbox" ${l.promo?"checked":""} data-f="promo"><span>🏷️ Promo (« PROMO » en gras sous le prix sur le bon)</span></div>
@@ -3700,7 +3700,7 @@ function renderOrderArea(){
     ${partCardHtml()}
     <div class="card">
       <label>Frais de livraison HT (€)</label>
-      <input type="number" step="0.01" id="fraisInput" value="${esc(frais)}" placeholder="0.00">
+      <input type="text" inputmode="decimal" id="fraisInput" value="${esc(frais)}" placeholder="0.00">
     </div>
     <div class="total-line" id="totalLine1">Produits HT : ${total.toFixed(2)} € &nbsp;+&nbsp; Livraison HT : ${(parseFloat(frais)||0).toFixed(2)} €</div>
     <div class="total-line" id="totalLine2">Total HT : ${totalGeneral.toFixed(2)} €</div>
@@ -3733,7 +3733,7 @@ function renderOrderArea(){
     });
   });
   document.getElementById("fraisInput").addEventListener("input", e=>{
-    state.deliveryFees[activeClientId] = e.target.value;
+    state.deliveryFees[activeClientId] = e.target.value.replace(",", ".");
     updateTotalsDisplay();
     scheduleAutoPush();
   });
