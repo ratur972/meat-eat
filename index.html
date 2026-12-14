@@ -5329,7 +5329,7 @@ function cmdSendHref(g){
 // Aperçu du message avant envoi : on peut le relire et le modifier, puis l'envoyer ou le copier
 function cmdHrefFor(fid, texte, deux){
   const c0 = cmdContact(fid);
-  if(c0.canal==="email"){ const ad = cmdAdresse(c0, deux) || ""; return "mailto:" + encodeURIComponent(ad).replace(/%40/g,"@") + "?subject=" + encodeURIComponent(cmdMailObjet(fid)) + "&body=" + encodeURIComponent(texte); }
+  if(c0.canal==="email"){ const ad = cmdAdresse(c0, deux) || ""; return "mailto:" + encodeURIComponent(ad).replace(/%40/g,"@") + "?subject=" + encodeURIComponent(cmdMailObjet(fid)) + "&body=" + encodeURIComponent(String(texte).replace(/\r?\n/g,"\r\n")); } // CRLF : sinon Gmail colle tout en un seul bloc
   const c = deux ? { tel:c0.tel2||"", canal:c0.canal } : c0; if(!c.tel) return "#";
   const txt = encodeURIComponent(texte);
   if(c.canal!=="whatsapp"){ const ios = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent); return "sms:" + String(c.tel).replace(/[^0-9+]/g,"") + (ios ? "&" : "?") + "body=" + txt; }
