@@ -4894,6 +4894,7 @@ const CMD_TOURNEE_DEFAUT = [
   { id:"t_vianov_d",  societe:"Vianov",   contact:"David",    fournit:"Sous vide, seulement quand c'est dit (« chez David »)" },
   { id:"t_eurodis_m", societe:"Eurodis",  contact:"Moussa",   fournit:"Chèvre" },
   { id:"t_eurodis_i", societe:"Eurodis",  contact:"Ibrahim",  fournit:"Pieds de veau, têtes d'agneau rouges, langues de bœuf" },
+  { id:"t_eurodis_p", societe:"Eurodis",  contact:"Pascal",   fournit:"Au cas où (aucun produit attribué d'office)" },
   { id:"t_taron_l",   societe:"Taron",    contact:"Louis",    contact2:"Alpha", fournit:"Volaille", cumul:true }, // message : tous les produits additionnés, pas par client
   { id:"t_taron_v",   societe:"Taron",    contact:"Valéry",   fournit:"Chevreau", cumul:true },
   { id:"t_nadaud",    societe:"Nadaud",   contact:"Ibrahim",  fournit:"Abats (sauf ceux d'Eurodis), sous vide" }
@@ -5001,6 +5002,7 @@ function cmdAnalyseEtAjoute(){
       if(/^veaux?$/.test(cmdNorm(l.produit).trim())){ l.produit = "Veau entier"; l.famille = "veau"; const gv = ensureGrille().items.find(x=>x.famille==="veau" && cmdNorm(x.nom)==="veau entier"); l.grilleId = gv ? gv.id : null; l.aVerifier = l.qty===""; }
       // « crops », « crops de veau », « crops simple » : c'est toujours des crops simples
       if(/^crops?\b/.test(cmdNorm(l.produit))){ l.produit = "Crops simple"; l.famille = "veau"; const gi = ensureGrille().items.find(x=>x.famille==="veau" && cmdNorm(x.nom)==="crops"); l.grilleId = gi ? gi.id : null; l.aVerifier = l.qty==="" ; }
+      if(!l.unite && l.qty!=="") l.unite = "pièce"; // rien dit = à la pièce
       cmdApplyDefaultFourn(l); cmd.lignes.push(l);
     });
     cmd.texte = (cmd.texte ? cmd.texte + "\n" : "") + texte;
@@ -5087,7 +5089,7 @@ function cmdImporter(){
       const v = cmdVocab().find(p=>cmdNorm(p.nom)===cmdNorm(produit));
       let famille = v ? v.famille : "", grilleId = v ? (v.grilleId||null) : null;
       if(!v){ const r = cmdAnalyse("1 " + produit, { clients:[], fournisseurs:[], produits:cmdVocab() }); const l0 = r[0] && r[0].lignes[0]; if(l0){ famille = l0.famille; grilleId = l0.grilleId; } }
-      const l = { id:"l"+Date.now().toString(36)+Math.random().toString(36).slice(2,6), qty, unite, produit, famille, grilleId, fournisseurId:null, fournisseurDit:false, aVerifier: !!li.aVerifier || !qty, entendu: li.note ? String(li.note) : "photo" };
+      const l = { id:"l"+Date.now().toString(36)+Math.random().toString(36).slice(2,6), qty, unite: unite || (qty ? "pièce" : ""), produit, famille, grilleId, fournisseurId:null, fournisseurDit:false, aVerifier: !!li.aVerifier || !qty, entendu: li.note ? String(li.note) : "photo" };
       const fid = li.fournisseur ? cmdTrouveFourn(li.fournisseur) : null;
       if(fid){ l.fournisseurId = fid; l.fournisseurDit = true; }
       cmdApplyDefaultFourn(l);
@@ -5306,7 +5308,7 @@ function cmdAddFormHtml(fid){
     ${fid ? `<input type="hidden" id="cmdAddF" value="${fid}">` : `<label>Fournisseur</label><select id="cmdAddF">${fOpts}</select>`}
     <label>Client</label><select id="cmdAddC">${cOpts}</select>
     <div class="row"><div style="max-width:90px"><label>Qté</label><input type="text" inputmode="decimal" id="cmdAddQ"></div>
-      <div style="max-width:120px"><label>Unité</label><select id="cmdAddU">${["", "kg", "carton", "pièce", "sac", "barquette"].map(u=>`<option value="${u}">${u||"—"}</option>`).join("")}</select></div></div>
+      <div style="max-width:120px"><label>Unité</label><select id="cmdAddU">${["", "kg", "carton", "pièce", "sac", "barquette"].map(u=>`<option value="${u}" ${u==="pièce"?"selected":""}>${u||"—"}</option>`).join("")}</select></div></div>
     <label>Produit</label><input type="text" id="cmdAddP" list="cmdVocabList">
     <div class="row" style="margin-top:8px"><div><button class="btn btn-sm btn-accent btn-block" data-action="cmdAddSave">Ajouter</button></div><div><button class="btn btn-sm btn-ghost btn-block" data-action="cmdAddCancel">Annuler</button></div></div>
     <div class="sub" id="cmdAddMsg"></div>
@@ -5336,6 +5338,7 @@ function cmdFournHtml(){
       ${cmdView.addF===fk && fk ? cmdAddFormHtml(fk) : ""}
     </div>`;
   }).join("");
+  html += `<button class="btn btn-ghost btn-block" data-action="cmdNouveauFourn" style="margin-top:0;margin-bottom:12px">+ Nouveau fournisseur</button>`;
   html += cmdContactsHtml();
   html += cmdView.addF==="*" ? `<div class="card">${cmdAddFormHtml(null)}</div>` : `<button class="btn btn-ghost btn-block" data-action="cmdAddOpen" data-fk="*" style="margin-top:0">+ Ajouter chez un autre fournisseur</button>`;
   return html;
@@ -5401,6 +5404,7 @@ function initCommandes(){
     else if(a==="cmdOkLine" && lineEl){ const {l} = cmdFindLine(cmdId, lineEl.dataset.l); if(l) l.aVerifier = false; }
     else if(a==="cmdAddLine"){ const cmd = ensureCommandes().find(c=>c.id===cmdId); cmd.lignes.push({ id:"l"+Date.now().toString(36), qty:"", unite:"", produit:"", famille:"", grilleId:null, fournisseurId:null, aVerifier:false, entendu:"" }); }
     else if(a==="cmdDeleteCmd"){ if(!confirm("Supprimer toute la commande de ce client pour cette livraison ?")) return; state.commandes = state.commandes.filter(c=>c.id!==cmdId); }
+    else if(a==="cmdNouveauFourn"){ cmdView.contactsOpen = true; renderCommandes(); const s = document.getElementById("cmdNfSoc"); if(s){ s.scrollIntoView({block:"center"}); s.focus(); } return; }
     else if(a==="cmdImpToggle"){ cmdView.importOpen = !cmdView.importOpen; return renderCommandes(); }
     else if(a==="cmdImpGo"){ return cmdImporter(); }
     else if(a==="cmdToggleC"){ const id = t.dataset.cmdId; if(cmdView.openC.has(id)) cmdView.openC.delete(id); else cmdView.openC.add(id); return renderCommandes(); }
