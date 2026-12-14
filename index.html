@@ -5063,6 +5063,21 @@ function cmdTrouveFourn(txt){
   f = T.filter(x=>n.includes(cmdNorm(x.societe))); if(f.length) return "co:" + f[0].societe;
   return null;
 }
+// Prix écrit sur le bon de commande = prix de vente à ce client : on l'enregistre dans « Tarifs de la semaine »
+// (semaine de la livraison), pour qu'il se mette tout seul sur le bon de livraison. Les 3 PFC ont les mêmes prix.
+function cmdPfcIds(){ return state.clients.filter(c=>/\bpfc\b/.test(cmdNorm(c.nom))).map(c=>c.id); }
+function cmdEnregistrePrix(grilleId, clientId, prix, date){
+  const it = ensureGrille().items.find(x=>x.id===grilleId); if(!it || !clientId) return false;
+  const v = String(prix).replace(".",",").trim(); if(!(numOf(v) > 0)) return false;
+  const inf = isoWeekInfo(date || todayStr()); const wk = inf.year + "-S" + String(inf.week).padStart(2,"0");
+  if(!it.hist) it.hist = {};
+  if(!it.hist[wk]){ const k = Object.keys(it.hist).filter(x=>x < wk).sort().pop(); const b = k ? it.hist[k] : { prix: it.prix||{}, pvc: it.pvc||"", pvcC:{} }; it.hist[wk] = { prix: Object.assign({}, b.prix||{}), pvc: b.pvc||"", pvcC: Object.assign({}, b.pvcC||{}) }; }
+  const h = it.hist[wk]; if(!h.pvcC) h.pvcC = {};
+  const ids = cmdPfcIds().includes(clientId) ? cmdPfcIds() : [clientId];
+  ids.forEach(id=>{ h.pvcC[id] = v; });
+  if(typeof grilleWeekKey==="function" && grilleWeekKey()===wk){ if(!it.pvcClient) it.pvcClient = {}; ids.forEach(id=>{ it.pvcClient[id] = v; }); }
+  return true;
+}
 function cmdImporter(){
   const ta = document.getElementById("cmdImpTxt"); const msg = document.getElementById("cmdImpMsg");
   const brut = (ta.value||"").trim(); if(!brut){ msg.textContent = "Colle d'abord le texte reçu."; return; }
@@ -5074,7 +5089,7 @@ function cmdImporter(){
   const liste = Array.isArray(data) ? data : (data.commandes || []);
   if(!Array.isArray(liste) || !liste.length){ msg.textContent = "Aucune commande trouvée dans ce texte."; return; }
   if(data.livraison && /^\d{4}-\d{2}-\d{2}$/.test(data.livraison)) cmdView.date = data.livraison;
-  const parts = []; let nWarn = 0;
+  const parts = []; let nWarn = 0, nPrix = 0; const sansTarif = [];
   liste.forEach(cm=>{
     const c = cmdTrouveClient(cm.client || "");
     // lignes barrées sur le bon papier : jamais importées
@@ -5090,12 +5105,14 @@ function cmdImporter(){
       // catégorie et article des tarifs, pour choisir le fournisseur habituel
       const v = cmdVocab().find(p=>cmdNorm(p.nom)===cmdNorm(produit));
       let famille = v ? v.famille : "", grilleId = v ? (v.grilleId||null) : null;
-      if(!v){ const r = cmdAnalyse("1 " + produit, { clients:[], fournisseurs:[], produits:cmdVocab() }); const l0 = r[0] && r[0].lignes[0]; if(l0){ famille = l0.famille; grilleId = l0.grilleId; } }
-      const l = { id:"l"+Date.now().toString(36)+Math.random().toString(36).slice(2,6), qty, unite: unite || (qty ? "pièce" : ""), produit, famille, grilleId, fournisseurId:null, fournisseurDit:false, aVerifier: !!li.aVerifier || !qty, entendu: li.note ? String(li.note) : "photo" };
+      if(!v || !grilleId){ const r = cmdAnalyse("1 " + produit, { clients:[], fournisseurs:[], produits:cmdVocab() }); const l0 = r[0] && r[0].lignes[0]; if(l0){ famille = famille || l0.famille; grilleId = l0.grilleId || grilleId; } }
+      const prix = li.prix==null ? "" : String(li.prix).replace(/[€\s]/g,"").replace(".",",");
+      const l = { id:"l"+Date.now().toString(36)+Math.random().toString(36).slice(2,6), prix, qty, unite: unite || (qty ? "pièce" : ""), produit, famille, grilleId, fournisseurId:null, fournisseurDit:false, aVerifier: !!li.aVerifier || !qty, entendu: li.note ? String(li.note) : "photo" };
       const fid = li.fournisseur ? cmdTrouveFourn(li.fournisseur) : null;
       if(fid){ l.fournisseurId = fid; l.fournisseurDit = true; }
       cmdApplyDefaultFourn(l);
       if(l.aVerifier) nWarn++;
+      if(prix && c){ if(grilleId && cmdEnregistrePrix(grilleId, c.id, prix, cmdView.date)) nPrix++; else sansTarif.push(produit); }
       cmd.lignes.push(l);
     });
     cmd.texte = (cmd.texte ? cmd.texte + "\n" : "") + "📷 Bon de commande importé";
@@ -5104,7 +5121,9 @@ function cmdImporter(){
   });
   if(!parts.length){ msg.textContent = "Aucune ligne de produit trouvée."; return; }
   cmdView.importOpen = false;
-  cmdView.msg = "✅ Bon importé — " + parts.join(" · ") + (nWarn ? ` (${nWarn} à vérifier)` : "");
+  cmdView.msg = "✅ Bon importé — " + parts.join(" · ") + (nWarn ? ` (${nWarn} à vérifier)` : "")
+    + (nPrix ? ` · 💶 ${nPrix} prix enregistré${nPrix>1?"s":""} dans les tarifs de la semaine` : "")
+    + (sansTarif.length ? ` · prix gardé sur la commande seulement (produit absent des tarifs) : ${sansTarif.join(", ")}` : "");
   scheduleAutoPush(); renderCommandes();
 }
 function cmdToggleMic(){
@@ -5153,6 +5172,7 @@ function cmdLigneHtml(cmd, l){
     <div class="cmd-prod"><input type="text" value="${cmdH(l.produit)}" data-f="produit" list="cmdVocabList"></div>
     <div class="cmd-four"><select data-f="fournisseurId">${fOpts}</select></div>
     <div class="cmd-del"><button class="btn btn-sm btn-ghost" data-action="cmdDelLine" title="Supprimer la ligne">✕</button></div>
+    ${l.prix ? `<div class="sub" style="grid-column:1/-1">💶 Prix vendu : ${cmdH(l.prix)} €${l.unite==="kg" ? " / kg" : ""}</div>` : ""}
     ${l.aVerifier ? `<div class="cmd-heard">⚠️ À vérifier — entendu : « ${cmdH(l.entendu||"")} » <button class="btn btn-sm btn-ghost" data-action="cmdOkLine">C'est bon</button></div>` : ""}
   </div>`;
 }
