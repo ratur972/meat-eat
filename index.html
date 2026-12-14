@@ -4893,7 +4893,7 @@ const CMD_TOURNEE_DEFAUT = [
   { id:"t_vianov",    societe:"Vianov",   contact:"Henri",    fournit:"Agneau, fressures d'agneau" },
   { id:"t_vianov_d",  societe:"Vianov",   contact:"David",    fournit:"Sous vide, seulement quand c'est dit (« chez David »)" },
   { id:"t_eurodis_m", societe:"Eurodis",  contact:"Moussa",   fournit:"Chèvre" },
-  { id:"t_eurodis_i", societe:"Eurodis",  contact:"Ibrahim",  fournit:"Pieds de veau, têtes d'agneau rouges, langues de bœuf" },
+  { id:"t_eurodis_i", societe:"Eurodis",  contact:"Ibrahim",  fournit:"Plus rien d'office (ses abats passent chez Nadaud)" },
   { id:"t_eurodis_p", societe:"Eurodis",  contact:"Pascal",   fournit:"Au cas où (aucun produit attribué d'office)" },
   { id:"t_taron_l",   societe:"Taron",    contact:"Louis",    contact2:"Alpha", fournit:"Volaille", cumul:true }, // message : tous les produits additionnés, pas par client
   { id:"t_taron_v",   societe:"Taron",    contact:"Valéry",   fournit:"Chevreau", cumul:true },
@@ -4918,10 +4918,11 @@ function cmdRoute(l){
   const has = w => new RegExp("\\b" + w).test(txt);
   // pieds de veau (le produit lui-même, pas un « 1/2 veau sans pied »)
   const pn = cmdNorm(l.produit||"");
-  if((/^pieds?\b/.test(pn) && (has("veau") || fam==="abats_veau")) || (/\bpieds? de veau\b/.test(txt) && !/\bsans pieds?\b/.test(txt))) return "t_eurodis_i";
-  if(has("tete") && has("agneau") && has("rouge")) return "t_eurodis_i";
+  // Depuis le 14/12 : les abats d'Eurodis (pieds de veau, têtes d'agneau rouges, langues de bœuf) se prennent chez Nadaud.
+  if((/^pieds?\b/.test(pn) && (has("veau") || fam==="abats_veau")) || (/\bpieds? de veau\b/.test(txt) && !/\bsans pieds?\b/.test(txt))) return "t_nadaud";
+  if(has("tete") && has("agneau") && has("rouge")) return "t_nadaud";
   if(has("fressure")) return /\b(fr|france|francaise?s?)\b/.test(txt) ? "t_nadaud" : "t_vianov"; // fressure FR : seulement chez Nadaud
-  if(has("langue") && has("boeuf")) return "t_eurodis_i"; // les autres langues : Nadaud
+  if(has("langue") && has("boeuf")) return "t_nadaud";
   // sous vide : Nadaud (Ibrahim) par défaut ; Vianov (David) seulement quand c'est dit
   if(fam==="sous_vide" || /\bsous vide\b/.test(txt)) return "t_nadaud";
   if(has("filet mignon")) return "t_nadaud"; // filet mignon (de porc aussi) : Nadaud
