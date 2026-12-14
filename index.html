@@ -5027,6 +5027,82 @@ const CMD_FIX_DICTEE = [
   [/\s{2,}/g, " "]
 ];
 function cmdFixDictee(t){ let x = String(t||""); CMD_FIX_DICTEE.forEach(([r,v])=>{ x = x.replace(r,v); }); return x; }
+// ===== Import d'un bon de commande pris en photo =====
+// Arthur envoie la photo à Claude dans la conversation ; Claude renvoie un texte (JSON) à coller ici.
+// Format : {"livraison":"AAAA-MM-JJ" (facultatif), "commandes":[{"client":"Omar", "lignes":[{"qty":"2","unite":"carton","produit":"Foie de veau","fournisseur":""}]}]}
+// Un texte simple (« Omar 2 veaux entiers… ») est aussi accepté : il est lu comme une dictée.
+function cmdImportHtml(){
+  return `<div class="cmd-preview" data-addform="1">
+    <div style="font-weight:700">📷 Importer un bon de commande</div>
+    <div class="sub" style="margin:4px 0 8px">1. Prends le bon en photo et envoie-la à Claude.<br>2. Colle ici le texte qu'il te renvoie, puis touche « Importer ».</div>
+    <textarea id="cmdImpTxt" rows="5" style="width:100%" placeholder='{"commandes":[ … ]}'></textarea>
+    <button class="btn btn-sm btn-accent btn-block" data-action="cmdImpGo">✅ Importer les commandes</button>
+    <div class="sub" id="cmdImpMsg"></div>
+  </div>`;
+}
+function cmdTrouveClient(nom){
+  const n = cmdNorm(nom).replace(/[^a-z0-9 ]/g," ").replace(/\s+/g," ").trim(); if(!n) return null;
+  const cl = state.clients.filter(c=>(c.nom||"").trim());
+  const nc = c => cmdNorm(c.nom).replace(/[^a-z0-9 ]/g," ").replace(/\s+/g," ").trim();
+  let c = cl.find(x=>nc(x)===n); if(c) return c;
+  c = cl.find(x=>cmdNorm(cmdClientCourt(x.id, x.nom))===n); if(c) return c; // prénom (Omar, Momo…) ou nom court
+  const hits = cl.filter(x=>nc(x).includes(n) || n.includes(nc(x))); if(hits.length===1) return hits[0];
+  // sinon, on laisse la reconnaissance de la dictée trouver le client
+  const r = cmdAnalyse(nom + " 1 veau", { clients: cl.map(x=>({id:x.id, nom:x.nom})), fournisseurs: [], produits: cmdVocab() });
+  return r.length && r[0].clientId ? clientById(r[0].clientId) : null;
+}
+function cmdTrouveFourn(txt){
+  const n = cmdNorm(txt).trim(); if(!n) return null;
+  const T = cmdTournee();
+  let f = T.find(x=>cmdNorm(cmdFournName(x.id))===n || cmdNorm(x.societe+" "+x.contact)===n); if(f) return f.id;
+  f = T.filter(x=>n.includes(cmdNorm(x.contact)) && n.includes(cmdNorm(x.societe))); if(f.length===1) return f[0].id;
+  f = T.filter(x=>cmdNorm(x.contact)===n || (cmdNom2(x.id) && cmdNorm(cmdNom2(x.id))===n)); if(f.length===1) return f[0].id;
+  f = T.filter(x=>n.includes(cmdNorm(x.societe))); if(f.length) return "co:" + f[0].societe;
+  return null;
+}
+function cmdImporter(){
+  const ta = document.getElementById("cmdImpTxt"); const msg = document.getElementById("cmdImpMsg");
+  const brut = (ta.value||"").trim(); if(!brut){ msg.textContent = "Colle d'abord le texte reçu."; return; }
+  let data = null;
+  try{ data = JSON.parse(brut.replace(/^```(?:json)?\s*|\s*```$/g,"")); }catch(e){ data = null; }
+  if(!data){ // texte simple : on le traite comme une dictée
+    document.getElementById("cmdTexte").value = brut; cmdView.importOpen = false; return cmdAnalyseEtAjoute();
+  }
+  const liste = Array.isArray(data) ? data : (data.commandes || []);
+  if(!Array.isArray(liste) || !liste.length){ msg.textContent = "Aucune commande trouvée dans ce texte."; return; }
+  if(data.livraison && /^\d{4}-\d{2}-\d{2}$/.test(data.livraison)) cmdView.date = data.livraison;
+  const parts = []; let nWarn = 0;
+  liste.forEach(cm=>{
+    const c = cmdTrouveClient(cm.client || "");
+    const lignes = (cm.lignes || []).filter(l=>l && String(l.produit||"").trim());
+    if(!lignes.length) return;
+    let cmd = ensureCommandes().find(x=>x.date===cmdView.date && x.clientId===(c ? c.id : null));
+    if(!cmd){ cmd = { id:"cmd"+Date.now().toString(36)+Math.random().toString(36).slice(2,5), date:cmdView.date, clientId: c ? c.id : null, lignes:[], texte:"", createdAt:new Date().toISOString() }; state.commandes.push(cmd); }
+    lignes.forEach(li=>{
+      const produit = String(li.produit).trim();
+      const qty = li.qty==null ? "" : String(li.qty).replace(".",",").trim();
+      const uRaw = cmdNorm(li.unite||"").trim();
+      const unite = uRaw ? (CMD_UNITS[uRaw] || CMD_UNITS[uRaw.replace(/s$/,"")] || (["kg","carton","pièce","sac","barquette"].includes(li.unite) ? li.unite : "")) : "";
+      // catégorie et article des tarifs, pour choisir le fournisseur habituel
+      const v = cmdVocab().find(p=>cmdNorm(p.nom)===cmdNorm(produit));
+      let famille = v ? v.famille : "", grilleId = v ? (v.grilleId||null) : null;
+      if(!v){ const r = cmdAnalyse("1 " + produit, { clients:[], fournisseurs:[], produits:cmdVocab() }); const l0 = r[0] && r[0].lignes[0]; if(l0){ famille = l0.famille; grilleId = l0.grilleId; } }
+      const l = { id:"l"+Date.now().toString(36)+Math.random().toString(36).slice(2,6), qty, unite, produit, famille, grilleId, fournisseurId:null, fournisseurDit:false, aVerifier: !!li.aVerifier || !qty, entendu: li.note ? String(li.note) : "photo" };
+      const fid = li.fournisseur ? cmdTrouveFourn(li.fournisseur) : null;
+      if(fid){ l.fournisseurId = fid; l.fournisseurDit = true; }
+      cmdApplyDefaultFourn(l);
+      if(l.aVerifier) nWarn++;
+      cmd.lignes.push(l);
+    });
+    cmd.texte = (cmd.texte ? cmd.texte + "\n" : "") + "📷 Bon de commande importé";
+    cmdView.openC.add(cmd.id);
+    parts.push(`${c ? cmdClientCourt(c.id, c.nom) : "⚠️ " + (cm.client || "client non reconnu")} : ${lignes.length} ligne${lignes.length>1?"s":""}`);
+  });
+  if(!parts.length){ msg.textContent = "Aucune ligne de produit trouvée."; return; }
+  cmdView.importOpen = false;
+  cmdView.msg = "✅ Bon importé — " + parts.join(" · ") + (nWarn ? ` (${nWarn} à vérifier)` : "");
+  scheduleAutoPush(); renderCommandes();
+}
 function cmdToggleMic(){
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if(!SR) return;
@@ -5279,7 +5355,12 @@ function renderCommandes(){
         <div><label>Livraison du</label><input type="date" id="cmdDate" value="${cmdView.date}"></div>
         <div><label>Client (si vous ne le dites pas)</label><select id="cmdDefClient"><option value="">— Je le dis en parlant —</option>${sortedClients().filter(c=>(c.nom||"").trim()).map(c=>`<option value="${c.id}" ${c.id===cmdView.defaultClient?"selected":""}>${cmdH(c.nom)}</option>`).join("")}</select></div>
       </div>
-      ${SR ? `<button class="btn btn-block cmd-mic" id="cmdMic">🎤 Appuyer pour dicter</button>` : `<div class="sub" style="margin-top:10px">Touchez la zone de texte puis la touche 🎤 du clavier pour dicter.</div>`}
+      <div class="row" style="margin-top:12px;align-items:stretch">
+        <div>${SR ? `<button class="btn btn-block cmd-mic" id="cmdMic" style="margin-top:0">🎤 Appuyer pour dicter</button>` : ""}</div>
+        <div style="max-width:46%"><button class="btn btn-block ${cmdView.importOpen?"btn-accent":""}" data-action="cmdImpToggle" style="margin-top:0;min-height:64px">📷 Bon de commande</button></div>
+      </div>
+      ${cmdView.importOpen ? cmdImportHtml() : ""}
+      ${SR ? "" : `<div class="sub" style="margin-top:10px">Touchez la zone de texte puis la touche 🎤 du clavier pour dicter.</div>`}
       <textarea id="cmdTexte" rows="4" style="margin-top:10px;width:100%" placeholder="Ex. : Pour Omar, 2 veaux entiers et 30 kilos de foie de veau chez Nadaud. Coin des Gourmets, 3 épaules d'agneau.">${cmdH(keepText)}</textarea>
       <button class="btn btn-accent btn-block" id="cmdGo">✅ Ajouter à la commande</button>
       <div class="cmd-msg" id="cmdMsg" style="display:none"></div>
@@ -5320,6 +5401,8 @@ function initCommandes(){
     else if(a==="cmdOkLine" && lineEl){ const {l} = cmdFindLine(cmdId, lineEl.dataset.l); if(l) l.aVerifier = false; }
     else if(a==="cmdAddLine"){ const cmd = ensureCommandes().find(c=>c.id===cmdId); cmd.lignes.push({ id:"l"+Date.now().toString(36), qty:"", unite:"", produit:"", famille:"", grilleId:null, fournisseurId:null, aVerifier:false, entendu:"" }); }
     else if(a==="cmdDeleteCmd"){ if(!confirm("Supprimer toute la commande de ce client pour cette livraison ?")) return; state.commandes = state.commandes.filter(c=>c.id!==cmdId); }
+    else if(a==="cmdImpToggle"){ cmdView.importOpen = !cmdView.importOpen; return renderCommandes(); }
+    else if(a==="cmdImpGo"){ return cmdImporter(); }
     else if(a==="cmdToggleC"){ const id = t.dataset.cmdId; if(cmdView.openC.has(id)) cmdView.openC.delete(id); else cmdView.openC.add(id); return renderCommandes(); }
     else if(a==="cmdChangeOpen"){ cmdView.changeC = cmdId; return renderCommandes(); }
     else if(a==="cmdChangeCancel"){ cmdView.changeC = null; return renderCommandes(); }
