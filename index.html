@@ -5077,7 +5077,8 @@ function cmdImporter(){
   const parts = []; let nWarn = 0;
   liste.forEach(cm=>{
     const c = cmdTrouveClient(cm.client || "");
-    const lignes = (cm.lignes || []).filter(l=>l && String(l.produit||"").trim());
+    // lignes barrées sur le bon papier : jamais importées
+    const lignes = (cm.lignes || []).filter(l=>l && String(l.produit||"").trim() && !l.barre && !l.barree && !l.rayee);
     if(!lignes.length) return;
     let cmd = ensureCommandes().find(x=>x.date===cmdView.date && x.clientId===(c ? c.id : null));
     if(!cmd){ cmd = { id:"cmd"+Date.now().toString(36)+Math.random().toString(36).slice(2,5), date:cmdView.date, clientId: c ? c.id : null, lignes:[], texte:"", createdAt:new Date().toISOString() }; state.commandes.push(cmd); }
