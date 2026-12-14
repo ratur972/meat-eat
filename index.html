@@ -5297,8 +5297,8 @@ function cmdJourDate(iso){
 function cmdEstMail(fid){ return cmdContact(fid).canal==="email"; }
 function cmdDateLongue(iso){ const d = new Date(iso + "T00:00:00"); const [y,m,dd] = iso.split("-"); return ["Dimanche","Lundi","Mardi","Mercredi","Jeudi","Vendredi","Samedi"][d.getDay()] + " " + dd + "/" + m + "/" + y; }
 function cmdMailObjet(fid){ const f = cmdFourn(fid); const [y,m,dd] = cmdView.date.split("-"); return "CDE " + String(f ? f.societe : "").toUpperCase() + " " + dd + "/" + m + "/" + y; }
-// Mail : prénom + nom du client (« Akim – PFC Nord »), le prénom seul s'il est identique au nom
-function cmdNomMail(cl){ const court = cl.court || cmdClientCourt(cl.id, cl.nom); if(/^Particulier/.test(court) || !cl.nom || cmdNorm(cl.nom)===cmdNorm(court)) return court; return court + " – " + cl.nom; }
+// Mail : le prénom du client seul (« Akim »), sans le nom de la boucherie
+function cmdNomMail(cl){ const court = cl.court || cmdClientCourt(cl.id, cl.nom); return court; }
 function cmdRecapText(g){
   const f = cmdFourn(g.fournisseurId);
   if(f && cmdEstMail(f.id) && !f.cumul){
