@@ -5311,7 +5311,8 @@ function cmdRecapText(g){
   if(f && f.cumul){
     corps = Object.values(g.totaux).map(t=>cmdLigneMsg(t.total, t.unite, t.produit)).join("\n");
   }else{
-    corps = g.liste.map(cl=>(cl.court || cmdClientCourt(cl.id, cl.nom)) + "\n" + cl.lignes.map(l=>cmdLigneMsg(l.qty, l.unite, l.produit)).join("\n")).join("\n\n");
+    const num = f && cmdEstMail(f.id); // Nadaud (et fournisseurs aussi par mail) : Cde1, Cde2… aussi dans le SMS
+    corps = g.liste.map((cl,i)=>(num ? "Cde" + (i+1) + "\n" : "") + (cl.court || cmdClientCourt(cl.id, cl.nom)) + "\n" + cl.lignes.map(l=>cmdLigneMsg(l.qty, l.unite, l.produit)).join("\n")).join("\n\n");
   }
   return `Bonjour${f ? " " + cmdNoms(f.id) : ""}\nCde pour ${cmdJourDate(cmdView.date)}\n\n${corps}\n\nMerci`;
 }
