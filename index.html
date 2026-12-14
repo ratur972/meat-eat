@@ -4689,7 +4689,8 @@ function cmdAnalyse(text, ctx){
   String(text).split(/[\s,.;:!?()]+/).forEach(w=>{ const k = cmdNorm(w).replace(/[^a-z0-9\/]/g,""); if(k && !origWord[k]) origWord[k] = (w === w.toUpperCase() && w.length<=3) ? w : (/^[A-ZÀ-Ý][a-zà-ÿ]{3,}$/.test(w) ? w : w.toLowerCase()); }); // sigles (UE, FR) et noms propres (Rosedera, Irlande) gardent leur majuscule
   const out = []; // [{clientId, lignes:[...]}]
   let cur = null;
-  const setClient = id => { cur = out.find(o=>o.clientId===id); if(!cur){ cur = { clientId:id, lignes:[] }; out.push(cur); } };
+  // partNom : nom de la personne pour la fiche « Particuliers » (une commande par particulier)
+  const setClient = (id, partNom) => { const pn = partNom || ""; cur = out.find(o=>o.clientId===id && (o.partNom||"")===pn); if(!cur){ cur = { clientId:id, partNom:pn, lignes:[] }; out.push(cur); } };
   if(ctx.defaultClientId) setClient(ctx.defaultClientId);
   let lastLine = null;
 
@@ -4751,7 +4752,19 @@ function cmdAnalyse(text, ctx){
       let from = best.pos, to = best.pos + best.len;
       while(from>0 && /^(pour|client|chez|a|au|la|le|les|boucherie|bie|sarl|sas|du|de|des|restaurant|resto)$/.test(toks[from-1])) from--;
       toks.splice(from, to-from); sing.splice(from, to-from);
-      setClient(best.c.id);
+      // Particulier : les mots juste après (avant la quantité) sont le nom de la personne (« particulier Martin 2 kg… »)
+      let partNom = "";
+      if(/particulier/.test(cmdNorm(best.c.nom)) && from===0){
+        const prodWords = new Set(); prodK.forEach(x=>x.kw.forEach(w=>prodWords.add(w)));
+        const nm = [];
+        while(toks.length && nm.length<3 && cmdParseNum(toks[0])==null && !CMD_UNITS[toks[0]] && !prodWords.has(cmdSing(toks[0])) && !CMD_FAM_WORDS[toks[0]]){
+          const w = toks.shift(); sing.shift();
+          if(!CMD_STOP.has(w) || nm.length) nm.push(origWord[w] || w);
+        }
+        while(nm.length && CMD_STOP.has(cmdNorm(nm[nm.length-1]))) nm.pop();
+        partNom = nm.map(w=>w.charAt(0).toUpperCase()+w.slice(1)).join(" ");
+      }
+      setClient(best.c.id, partNom);
     }
 
     // 3) Quantité + unité
@@ -4982,6 +4995,11 @@ function cmdFournVocab(){
   tous.forEach(x=>{ if(tous.filter(y=>cmdNorm(y.nom)===cmdNorm(x.nom)).length===1) out.push(x); });
   return out;
 }
+// Particuliers : une commande par personne (cmd.partNom), jamais tout mélangé
+function cmdEstPart(cid){ const c = clientById(cid); return !!(c && (c.particulier || /particulier/.test(cmdNorm(c.nom)))); }
+function cmdPN(v){ return cmdNorm(v||"").replace(/\s+/g," ").trim(); }
+function cmdTrouveCmd(date, cid, partNom){ return ensureCommandes().find(c=>c.date===date && c.clientId===cid && cmdPN(c.partNom)===cmdPN(partNom)); }
+function cmdNomCmd(cmd){ const c = clientById(cmd.clientId); if(!c) return "Client à choisir"; if(cmdEstPart(cmd.clientId)) return cmd.partNom ? "Particulier " + cmd.partNom : "Particulier (nom à indiquer)"; return cmdClientCourt(c.id, c.nom); }
 function cmdOfDate(){ return ensureCommandes().filter(c=>c.date===cmdView.date); }
 
 function cmdAnalyseEtAjoute(){
@@ -4996,8 +5014,9 @@ function cmdAnalyseEtAjoute(){
   if(!res.length){ cmdView.msg = "Je n'ai reconnu aucun produit. Reformulez, par exemple : « Pour Omar, 2 veaux entiers et 30 kilos de foie de veau chez Nadaud »."; renderCommandes(); return; }
   const parts = [];
   res.forEach(r=>{
-    let cmd = ensureCommandes().find(c=>c.date===cmdView.date && c.clientId===r.clientId);
-    if(!cmd){ cmd = { id:"cmd"+Date.now().toString(36)+Math.random().toString(36).slice(2,5), date:cmdView.date, clientId:r.clientId, lignes:[], texte:"", createdAt:new Date().toISOString() }; state.commandes.push(cmd); }
+    const pn = cmdEstPart(r.clientId) ? (r.partNom || "") : "";
+    let cmd = cmdTrouveCmd(cmdView.date, r.clientId, pn);
+    if(!cmd){ cmd = { id:"cmd"+Date.now().toString(36)+Math.random().toString(36).slice(2,5), date:cmdView.date, clientId:r.clientId, partNom:pn, lignes:[], texte:"", createdAt:new Date().toISOString() }; state.commandes.push(cmd); }
     r.lignes.forEach(l=>{
       // « tête d'agneau rouge » : on garde « rouge » dans le nom (elles ne viennent pas du même fournisseur)
       if(/\brouge/.test(cmdNorm(l.entendu)) && /\btete/.test(cmdNorm(l.produit)) && !/rouge/.test(cmdNorm(l.produit))) l.produit += " rouge";
@@ -5012,7 +5031,7 @@ function cmdAnalyseEtAjoute(){
     cmdView.openC.add(cmd.id);
     const c = clientById(r.clientId);
     const nv = r.lignes.filter(l=>l.aVerifier).length;
-    parts.push(`${c ? c.nom : "⚠️ Client non reconnu"} : ${r.lignes.length} ligne${r.lignes.length>1?"s":""}${nv ? ` (${nv} à vérifier)` : ""}`);
+    parts.push(`${c ? (cmdEstPart(c.id) ? cmdNomCmd(cmd) : c.nom) : "⚠️ Client non reconnu"} : ${r.lignes.length} ligne${r.lignes.length>1?"s":""}${nv ? ` (${nv} à vérifier)` : ""}`);
   });
   ta.value = ""; cmdView.msg = "✅ Ajouté — " + parts.join(" · ");
   cmdView.defaultClient = ""; // le client choisi à la main ne sert que pour cette dictée
@@ -5097,8 +5116,9 @@ function cmdImporter(){
     // lignes barrées sur le bon papier : jamais importées
     const lignes = (cm.lignes || []).filter(l=>l && String(l.produit||"").trim() && !l.barre && !l.barree && !l.rayee);
     if(!lignes.length) return;
-    let cmd = ensureCommandes().find(x=>x.date===cmdView.date && x.clientId===(c ? c.id : null));
-    if(!cmd){ cmd = { id:"cmd"+Date.now().toString(36)+Math.random().toString(36).slice(2,5), date:cmdView.date, clientId: c ? c.id : null, lignes:[], texte:"", createdAt:new Date().toISOString() }; state.commandes.push(cmd); }
+    const pn = (c && cmdEstPart(c.id)) ? String(cm.nom || String(cm.client||"").replace(/^\s*particuliers?\s*[:\-]?\s*/i,"")).trim() : "";
+    let cmd = cmdTrouveCmd(cmdView.date, c ? c.id : null, pn);
+    if(!cmd){ cmd = { id:"cmd"+Date.now().toString(36)+Math.random().toString(36).slice(2,5), date:cmdView.date, clientId: c ? c.id : null, partNom:pn, lignes:[], texte:"", createdAt:new Date().toISOString() }; state.commandes.push(cmd); }
     lignes.forEach(li=>{
       const produit = String(li.produit).trim();
       const qty = li.qty==null ? "" : String(li.qty).replace(".",",").trim();
@@ -5119,7 +5139,7 @@ function cmdImporter(){
     });
     cmd.texte = (cmd.texte ? cmd.texte + "\n" : "") + "📷 Bon de commande importé";
     cmdView.openC.add(cmd.id);
-    parts.push(`${c ? cmdClientCourt(c.id, c.nom) : "⚠️ " + (cm.client || "client non reconnu")} : ${lignes.length} ligne${lignes.length>1?"s":""}`);
+    parts.push(`${c ? cmdNomCmd(cmd) : "⚠️ " + (cm.client || "client non reconnu")} : ${lignes.length} ligne${lignes.length>1?"s":""}`);
   });
   if(!parts.length){ msg.textContent = "Aucune ligne de produit trouvée."; return; }
   cmdView.importOpen = false;
@@ -5190,7 +5210,8 @@ function cmdClientsHtml(){
     const open = !c || cmdView.openC.has(cmd.id) || cmdView.changeC===cmd.id;
     const court = c ? cmdClientCourt(c.id, c.nom) : "";
     const nWarn = cmd.lignes.filter(l=>l.aVerifier).length;
-    const titre = c ? `<strong>${cmdH(court)}</strong>${court!==c.nom ? ` <span class="sub">· ${cmdH(c.nom)}</span>` : ""}` : `<strong>⚠️ Client non reconnu</strong>`;
+    const estPart = c && cmdEstPart(c.id);
+    const titre = !c ? `<strong>⚠️ Client non reconnu</strong>` : estPart ? `<strong>👤 ${cmdH(cmd.partNom || "Particulier")}</strong> <span class="sub">· Particuliers${cmd.partNom ? "" : " (nom à indiquer)"}</span>` : `<strong>${cmdH(court)}</strong>${court!==c.nom ? ` <span class="sub">· ${cmdH(c.nom)}</span>` : ""}`;
     const head = `<button class="cmd-fhead" data-action="cmdToggleC" data-cmd-id="${cmd.id}"><span class="cmd-chev">${open?"▾":"▸"}</span><span>${titre}</span><span class="sub">${cmd.lignes.length} ligne${cmd.lignes.length>1?"s":""}${nWarn?` · ⚠️ ${nWarn}`:""}</span></button>`;
     if(!open) return `<div class="card cmd-card cmd-fcard${nWarn?" cmd-warn":""}" data-cmd="${cmd.id}">${head}</div>`;
     const choix = (!c || cmdView.changeC===cmd.id) ? `<div class="cmd-preview" style="margin-top:6px">
@@ -5200,6 +5221,7 @@ function cmdClientsHtml(){
       </div>` : "";
     return `<div class="card cmd-card cmd-fcard" data-cmd="${cmd.id}">${head}
       ${choix}
+      ${estPart ? `<div class="cmd-prix" style="margin:6px 0"><span class="sub">👤 Nom du particulier</span><input type="text" value="${cmdH(cmd.partNom||"")}" data-action="cmdPartNom" placeholder="Ex. : Martin" style="max-width:none;flex:1"></div>` : ""}
       <div class="cmd-head"><span>Qté</span><span>Unité</span><span>Produit</span><span>Fournisseur</span><span></span></div>
       ${cmd.lignes.map(l=>cmdLigneHtml(cmd, l)).join("")}
       <div class="row" style="margin-top:8px">
@@ -5207,6 +5229,7 @@ function cmdClientsHtml(){
         <div><button class="btn btn-sm btn-ghost btn-block" data-action="cmdDeleteCmd">Supprimer la commande</button></div>
       </div>
       ${c && cmdView.changeC!==cmd.id ? `<button class="btn btn-sm btn-ghost btn-block" data-action="cmdChangeOpen">↔️ Changer de client</button>` : ""}
+      ${estPart ? `<button class="btn btn-sm btn-ghost btn-block" data-action="cmdAutrePart">👤 + Autre particulier</button>` : ""}
       ${cmd.texte ? `<details class="sub" style="margin-top:8px"><summary>Texte dicté</summary><div style="white-space:pre-wrap">${cmdH(cmd.texte)}</div></details>` : ""}
     </div>`;
   }).join("");
@@ -5221,8 +5244,8 @@ function cmdRecap(){
     cmd.lignes.forEach(l=>{
       const fk = (l.fournisseurId && cmdFourn(l.fournisseurId)) ? l.fournisseurId : "";
       const g = groups[fk] || (groups[fk] = { fournisseurId:fk, clients:{}, totaux:{} });
-      const ck = cmd.clientId || "?";
-      const cl = g.clients[ck] || (g.clients[ck] = { id: cmd.clientId, nom: c ? c.nom : "Client à choisir", rank: ord.indexOf(cmd.clientId), lignes:[] });
+      const ck = (cmd.clientId || "?") + "|" + cmdPN(cmd.partNom);
+      const cl = g.clients[ck] || (g.clients[ck] = { id: cmd.clientId, nom: c ? c.nom : "Client à choisir", court: cmdNomCmd(cmd), rank: ord.indexOf(cmd.clientId), lignes:[] });
       cl.lignes.push({ qty:l.qty, unite:l.unite||"", produit:cmdProduitLabel(l), cmdId:cmd.id, lid:l.id });
       const pk = cmdNorm(cmdProduitLabel(l)) + "|" + (l.unite||"");
       const t = g.totaux[pk] || (g.totaux[pk] = { produit:cmdProduitLabel(l), unite:l.unite||"", total:0, n:0, sansQte:false });
@@ -5237,7 +5260,8 @@ function cmdRecap(){
   });
 }
 function cmdFmtQ(n){ return (Math.round(n*100)/100).toString().replace(".",","); }
-function cmdQtyTxt(q, u){ const n = numOf(q); return n>0 ? (cmdFmtQ(n) + (u ? " " + cmdUniteLabel(u, n) : "")) : "?"; }
+// « pièce » n'est jamais écrit dans les récaps et messages fournisseurs : « 1 veau entier », pas « 1 pièce veau entier »
+function cmdQtyTxt(q, u){ const n = numOf(q); if(u==="pièce") u = ""; return n>0 ? (cmdFmtQ(n) + (u ? " " + cmdUniteLabel(u, n) : "")) : "?"; }
 // Nom court du client pour les messages fournisseurs : le prénom du contact (Omar, Momo…), sinon le nom
 function cmdClientCourt(id, nom){
   const c = clientById(id); const n = cmdNorm(c ? c.nom : nom);
@@ -5275,7 +5299,7 @@ function cmdRecapText(g){
   if(f && f.cumul){
     corps = Object.values(g.totaux).map(t=>cmdLigneMsg(t.total, t.unite, t.produit)).join("\n");
   }else{
-    corps = g.liste.map(cl=>cmdClientCourt(cl.id, cl.nom) + "\n" + cl.lignes.map(l=>cmdLigneMsg(l.qty, l.unite, l.produit)).join("\n")).join("\n\n");
+    corps = g.liste.map(cl=>(cl.court || cmdClientCourt(cl.id, cl.nom)) + "\n" + cl.lignes.map(l=>cmdLigneMsg(l.qty, l.unite, l.produit)).join("\n")).join("\n\n");
   }
   return `Bonjour${f ? " " + cmdNoms(f.id) : ""}\nCde pour ${cmdJourDate(cmdView.date)}\n\n${corps}\n\nMerci`;
 }
@@ -5331,6 +5355,7 @@ function cmdAddFormHtml(fid){
   return `<div class="cmd-add" data-addform="1">
     ${fid ? `<input type="hidden" id="cmdAddF" value="${fid}">` : `<label>Fournisseur</label><select id="cmdAddF">${fOpts}</select>`}
     <label>Client</label><select id="cmdAddC">${cOpts}</select>
+    <label>Nom du particulier (si Particuliers)</label><input type="text" id="cmdAddPN" placeholder="Ex. : Martin">
     <div class="row"><div style="max-width:90px"><label>Qté</label><input type="text" inputmode="decimal" id="cmdAddQ"></div>
       <div style="max-width:120px"><label>Unité</label><select id="cmdAddU">${["", "kg", "carton", "pièce", "sac", "barquette"].map(u=>`<option value="${u}" ${u==="pièce"?"selected":""}>${u||"—"}</option>`).join("")}</select></div></div>
     <label>Produit</label><input type="text" id="cmdAddP" list="cmdVocabList">
@@ -5351,9 +5376,9 @@ function cmdFournHtml(){
     let body;
     if(f && f.cumul){
       body = `<div class="cmd-rec">${Object.values(g.totaux).map(t=>`<div class="cmd-rec-main"><strong>${t.total ? cmdH(cmdQtyTxt(t.total, t.unite)) : "?"}</strong> ${cmdH(t.produit)}</div>`).join("")}</div>
-        <details class="sub" style="margin-top:6px"><summary>Détail par client</summary>${g.liste.map(cl=>`<div class="cmd-rec"><div style="font-weight:700">${cmdH(cmdClientCourt(cl.id, cl.nom))}</div>${cl.lignes.map(ligneHtml).join("")}</div>`).join("")}</details>`;
+        <details class="sub" style="margin-top:6px"><summary>Détail par client</summary>${g.liste.map(cl=>`<div class="cmd-rec"><div style="font-weight:700">${cmdH((cl.court || cmdClientCourt(cl.id, cl.nom)))}</div>${cl.lignes.map(ligneHtml).join("")}</div>`).join("")}</details>`;
     }else{
-      body = g.liste.map(cl=>`<div class="cmd-rec"><div class="sub" style="font-weight:700;color:var(--fg)">${cmdH(cmdClientCourt(cl.id, cl.nom))} <span style="font-weight:400">${cmdClientCourt(cl.id, cl.nom)!==cl.nom ? "· " + cmdH(cl.nom) : ""}</span></div>${cl.lignes.map(ligneHtml).join("")}</div>`).join("");
+      body = g.liste.map(cl=>`<div class="cmd-rec"><div class="sub" style="font-weight:700;color:var(--fg)">${cmdH((cl.court || cmdClientCourt(cl.id, cl.nom)))} <span style="font-weight:400">${(cl.court || cmdClientCourt(cl.id, cl.nom))!==cl.nom ? "· " + cmdH(cl.nom) : ""}</span></div>${cl.lignes.map(ligneHtml).join("")}</div>`).join("");
     }
     return `<div class="card cmd-card cmd-fcard${fk?"":" cmd-warn"}" data-fk="${fk}">${head}
       ${body}
@@ -5432,6 +5457,11 @@ function initCommandes(){
     else if(a==="cmdImpToggle"){ cmdView.importOpen = !cmdView.importOpen; return renderCommandes(); }
     else if(a==="cmdImpGo"){ return cmdImporter(); }
     else if(a==="cmdToggleC"){ const id = t.dataset.cmdId; if(cmdView.openC.has(id)) cmdView.openC.delete(id); else cmdView.openC.add(id); return renderCommandes(); }
+    else if(a==="cmdAutrePart"){
+      const base = ensureCommandes().find(c=>c.id===cmdId);
+      const n = { id:"cmd"+Date.now().toString(36)+Math.random().toString(36).slice(2,5), date:cmdView.date, clientId: base.clientId, partNom:"", lignes:[{ id:"l"+Date.now().toString(36), qty:"", unite:"pièce", produit:"", famille:"", grilleId:null, fournisseurId:null, aVerifier:false, entendu:"" }], texte:"", createdAt:new Date().toISOString() };
+      state.commandes.push(n); cmdView.openC.add(n.id);
+    }
     else if(a==="cmdChangeOpen"){ cmdView.changeC = cmdId; return renderCommandes(); }
     else if(a==="cmdChangeCancel"){ cmdView.changeC = null; return renderCommandes(); }
     else if(a==="cmdPreview"){ cmdView.preview = t.dataset.fk; return renderCommandes(); }
@@ -5458,8 +5488,9 @@ function initCommandes(){
       const fid = document.getElementById("cmdAddF").value, cid = document.getElementById("cmdAddC").value;
       const prod = document.getElementById("cmdAddP").value.trim(), q = document.getElementById("cmdAddQ").value.trim(), u = document.getElementById("cmdAddU").value;
       if(!cid || !prod){ document.getElementById("cmdAddMsg").textContent = "Choisissez le client et écrivez le produit."; return; }
-      let cmd = ensureCommandes().find(c=>c.date===cmdView.date && c.clientId===cid);
-      if(!cmd){ cmd = { id:"cmd"+Date.now().toString(36)+Math.random().toString(36).slice(2,5), date:cmdView.date, clientId:cid, lignes:[], texte:"", createdAt:new Date().toISOString() }; state.commandes.push(cmd); }
+      const pn = cmdEstPart(cid) ? document.getElementById("cmdAddPN").value.trim() : "";
+      let cmd = cmdTrouveCmd(cmdView.date, cid, pn);
+      if(!cmd){ cmd = { id:"cmd"+Date.now().toString(36)+Math.random().toString(36).slice(2,5), date:cmdView.date, clientId:cid, partNom:pn, lignes:[], texte:"", createdAt:new Date().toISOString() }; state.commandes.push(cmd); }
       const v = cmdVocab().find(p=>cmdNorm(p.nom)===cmdNorm(prod));
       cmd.lignes.push({ id:"l"+Date.now().toString(36)+Math.random().toString(36).slice(2,5), qty:q, unite:u, produit:prod, famille:v?v.famille:"", grilleId:v?(v.grilleId||null):null, fournisseurId:fid, fournisseurChoisi:true, aVerifier:false, entendu:"" });
       cmdView.addF = null; cmdView.openF.add(fid);
@@ -5484,9 +5515,18 @@ function initCommandes(){
     if(ct){ if(!state.cmdContacts || typeof state.cmdContacts!=="object") state.cmdContacts = {}; const c = Object.assign({ tel:"", canal:"sms" }, state.cmdContacts[ct.dataset.contact]); c[t.dataset.cf] = t.value.trim(); state.cmdContacts[ct.dataset.contact] = c; scheduleAutoPush(); return renderCommandes(); }
     const card = t.closest("[data-cmd]"); if(!card) return;
     const cmd = ensureCommandes().find(c=>c.id===card.dataset.cmd); if(!cmd) return;
+    if(t.dataset.action==="cmdPartNom"){
+      const nom = t.value.trim();
+      const other = cmdTrouveCmd(cmd.date, cmd.clientId, nom);
+      if(other && other!==cmd && nom){
+        if(!confirm(`Il y a déjà une commande pour ${nom}. Réunir les deux ?`)){ t.value = cmd.partNom||""; return; }
+        other.lignes = other.lignes.concat(cmd.lignes); state.commandes = state.commandes.filter(c=>c!==cmd); cmdView.openC.add(other.id);
+      } else cmd.partNom = nom;
+      scheduleAutoPush(); return renderCommandes();
+    }
     if(t.dataset.action==="cmdClient"){
       if(!t.value) return;
-      const other = ensureCommandes().find(c=>c!==cmd && c.date===cmd.date && c.clientId===t.value);
+      const other = ensureCommandes().find(c=>c!==cmd && c.date===cmd.date && c.clientId===t.value && cmdPN(c.partNom)===cmdPN(cmdEstPart(t.value) ? cmd.partNom : ""));
       const nouv = clientById(t.value);
       if(other){
         if(!confirm(`${nouv ? nouv.nom : "Ce client"} a déjà une commande pour cette livraison. Ajouter ces ${cmd.lignes.length} ligne(s) à sa commande ?`)){ t.value = ""; return; }
