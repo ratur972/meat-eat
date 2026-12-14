@@ -5327,7 +5327,7 @@ function cmdSendHref(g){
 // Aperçu du message avant envoi : on peut le relire et le modifier, puis l'envoyer ou le copier
 function cmdHrefFor(fid, texte, deux){
   const c0 = cmdContact(fid);
-  if(c0.canal==="email"){ const ad = cmdAdresse(c0, deux); if(!ad) return "#"; return "mailto:" + encodeURIComponent(ad).replace(/%40/g,"@") + "?subject=" + encodeURIComponent(cmdMailObjet(fid)) + "&body=" + encodeURIComponent(texte); }
+  if(c0.canal==="email"){ const ad = cmdAdresse(c0, deux) || ""; return "mailto:" + encodeURIComponent(ad).replace(/%40/g,"@") + "?subject=" + encodeURIComponent(cmdMailObjet(fid)) + "&body=" + encodeURIComponent(texte); }
   const c = deux ? { tel:c0.tel2||"", canal:c0.canal } : c0; if(!c.tel) return "#";
   const txt = encodeURIComponent(texte);
   if(c.canal!=="whatsapp"){ const ios = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent); return "sms:" + String(c.tel).replace(/[^0-9+]/g,"") + (ios ? "&" : "?") + "body=" + txt; }
@@ -5396,6 +5396,7 @@ function cmdFournHtml(){
     }
     return `<div class="card cmd-card cmd-fcard${fk?"":" cmd-warn"}" data-fk="${fk}">${head}
       ${body}
+      ${fk && cmdEstMail(fk) && cmdView.preview!==fk ? `<a class="btn btn-sm btn-accent btn-block cmd-send" href="${cmdH(cmdHrefFor(fk, cmdRecapText(g), false))}" target="_blank" rel="noopener" data-action="cmdSend" data-fk="${fk}" style="margin-top:10px">✉️ Ouvrir le mail prérempli</a>` : ""}
       ${fk ? (cmdView.preview===fk ? cmdPreviewHtml(g) : `<button class="btn btn-sm btn-accent btn-block" data-action="cmdPreview" data-fk="${fk}" style="margin-top:10px">👁️ Voir le message</button>`) + `
       <button class="btn btn-sm btn-ghost btn-block" data-action="cmdAddOpen" data-fk="${fk}">+ Ajouter une ligne</button>` : `<div class="sub" style="margin-top:6px">Choisissez le fournisseur de ces lignes dans « Commandes clients ».</div>`}
       ${cmdView.addF===fk && fk ? cmdAddFormHtml(fk) : ""}
@@ -5453,7 +5454,7 @@ function initCommandes(){
     const send = e.target.closest("a[data-action=cmdSend]");
     if(send){
       const deux = !!send.dataset.deux; const cc = cmdContact(send.dataset.fk);
-      if(!cmdAdresse(cc, deux)){ e.preventDefault(); cmdView.contactsOpen = true; cmdView.msg = "Ajoutez d'abord " + (cc.canal==="email" ? "l'e-mail" : "le numéro") + " de " + (deux ? cmdNom2(send.dataset.fk) : cmdFourn(send.dataset.fk).contact) + " dans « 📞 Fournisseurs et numéros » (en bas de la liste)."; renderCommandes(); const m = document.getElementById("cmdMsg"); if(m) m.scrollIntoView({block:"center"}); }
+      if(cc.canal!=="email" && !cmdAdresse(cc, deux)){ e.preventDefault(); cmdView.contactsOpen = true; cmdView.msg = "Ajoutez d'abord " + (cc.canal==="email" ? "l'e-mail" : "le numéro") + " de " + (deux ? cmdNom2(send.dataset.fk) : cmdFourn(send.dataset.fk).contact) + " dans « 📞 Fournisseurs et numéros » (en bas de la liste)."; renderCommandes(); const m = document.getElementById("cmdMsg"); if(m) m.scrollIntoView({block:"center"}); }
       return;
     }
     const t = e.target.closest("button"); if(!t) return;
