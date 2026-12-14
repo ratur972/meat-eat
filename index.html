@@ -2686,7 +2686,7 @@ function missingTraceFields(p){
   if(!p.qty || !String(p.qty).trim()) missing.push("quantité");
   if(p.venduPiece){
     const pc = String(p.piece||"").trim();
-    if(!pc || pc==="-") missing.push("nombre de pièces");
+    if((!pc || pc==="-") && !String(p.qty||"").trim()) missing.push("nombre de pièces");
   }else if(!p.poids || !String(p.poids).trim()){
     missing.push("poids");
   }
@@ -2728,7 +2728,7 @@ function productFields(p){
     ${p.rupture ? `<div class="warn">Ce produit sera noté « RUPTURE » sur le bon du client, sans prix ni poids. Il n'est pas compté dans le poids ni dans les marges.</div>` : ""}
     <div class="row">
       <div><label>Qté / colis</label><input type="text" inputmode="decimal" value="${esc(p.qty)}" data-f="qty"></div>
-      <div><label>Poids</label><input type="text" inputmode="decimal" value="${esc(p.poids)}" data-f="poids" placeholder="laisser vide si à la pièce" ${p.venduPiece?"disabled":""}></div>
+      <div><label>Poids</label><input type="text" inputmode="decimal" value="${esc(p.poids)}" data-f="poids" placeholder="vide = à la pièce" ></div>
       <div><label>Pièce</label><input type="text" value="${esc(p.piece)}" data-f="piece"></div>
     </div>
     <div class="chkline"><input type="checkbox" ${p.venduPiece?"checked":""} data-f="venduPiece"><span>Vendu à la pièce (pas de poids)</span></div>
@@ -2776,7 +2776,12 @@ function clientNameOf(id){
 const RACES = ["Charolaise","Limousine","Blonde d'Aquitaine"];
 function isBcuName(d){ const n = String(d||"").toLowerCase().replace(/[\s.]+/g,""); return n==="bcu" || n==="bcuh"; }
 function numOf(v){ return parseFloat(String(v==null?"":v).replace(",", ".")); }
-function lineQtyOf(l){ if(l.rupture) return 0; const q = l.venduPiece ? numOf(l.piece) : numOf(l.poids); return q > 0 ? q : 0; }
+// Pas de poids = vendu à la pièce (sans avoir à cocher la case). Le nombre de pièces est la case « Pièce »,
+// ou à défaut la quantité.
+function hasPoids(p){ const v = String(p.poids==null?"":p.poids).trim(); return v!=="" && v!=="-"; }
+function autoPiece(p){ if(!p || p.rupture) return; p.venduPiece = !hasPoids(p); }
+function nbPieces(l){ const pc = numOf(l.piece); return pc > 0 ? pc : numOf(l.qty); }
+function lineQtyOf(l){ if(l.rupture) return 0; const q = l.venduPiece ? nbPieces(l) : numOf(l.poids); return q > 0 ? q : 0; }
 function lineTotalHT(l){ if(l.offert) return 0; const u = numOf(l.prixHT); const q = lineQtyOf(l); return (u > 0 && q > 0) ? u*q : 0; }
 function bonTotalProduits(h){ return (h.lines||[]).reduce((s,l)=>s+lineTotalHT(l),0); }
 function lineMargin(l){
@@ -2784,7 +2789,7 @@ function lineMargin(l){
   const pa = parseFloat(String(l.prixAchatKg==null?"":l.prixAchatKg).replace(",","."));
   if(!(pa >= 0)) return null;
   const num = v => parseFloat(String(v==null?"":v).replace(",","."));
-  const q = l.venduPiece ? num(l.piece) : num(l.poids);
+  const q = l.venduPiece ? nbPieces(l) : num(l.poids);
   if(!(q > 0)) return null;
   if(l.offert) return { sale:0, cost:pa*q, q, pa, unit:0, marge:-(pa*q), pct:null, offert:true }; // offert : rien de facturé, l'achat reste compté
   const unit = num(l.prixHT);
@@ -3067,7 +3072,7 @@ function tourneeFournHtml(){
     const nk = k.toLowerCase();
     const b = m[nk] = m[nk] || { nom:k, kg:0, pcs:0, lignes:0 };
     b.lignes++;
-    if(p.venduPiece) b.pcs += numOf(p.piece) || 0; else b.kg += numOf(p.poids) || 0;
+    if(p.venduPiece) b.pcs += nbPieces(p) || 0; else b.kg += numOf(p.poids) || 0;
   });
   const list = Object.values(m).sort((a,b)=> (a.nom==="Sans fournisseur") - (b.nom==="Sans fournisseur") || b.kg - a.kg);
   if(!list.length) return "";
@@ -3245,11 +3250,11 @@ function renderProducts(){
         renderProducts();
         focusProductCard(p.id, false);
       }
+      if(f==="poids"){ autoPiece(p); const cb = e.target.closest(".card").querySelector('input[data-f="venduPiece"]'); if(cb) cb.checked = !!p.venduPiece; updateMargeInfo(e.target.closest(".card"), p); }
       if(f==="venduPiece"){
         const card = e.target.closest(".card");
         const poidsInput = card.querySelector('input[data-f="poids"]');
         if(poidsInput){
-          poidsInput.disabled = p.venduPiece;
           if(p.venduPiece){ poidsInput.value = ""; p.poids = ""; }
         }
         // "Vendu à la pièce" : on vide le "-" du champ Pièce pour taper directement le
@@ -3641,7 +3646,8 @@ function ensureParticuliers(){
   state.clients.push({id:"c_part", nom:"Particuliers", particulier:true, siret:"", adresse:"", cpVille:"", tel1:"", tel2:"", email:""});
 }
 function currentLines(){
-  return rupLast(state.products.filter(p=>p.clientId===activeClientId));
+  const ls = state.products.filter(p=>p.clientId===activeClientId); ls.forEach(autoPiece); // pas de poids = à la pièce
+  return rupLast(ls);
 }
 
 function renderGenerateTop(){
@@ -3722,7 +3728,7 @@ function renderOrderArea(){
         <div class="meta">Lot ${esc(l.lot)} · ${esc(l.origine)} · ABT ${esc(l.nabt)} · Atelier ${esc(l.atelier)}${l.race?" · Race "+esc(l.race):""}${l.halal?(l.famille==="abats"?" · Abats halal":" · Halal"):""}${l.vacheMixte?" · Vache mixte":""}${l.promo?" · PROMO":""}</div>
         <div class="row" style="margin-top:8px">
           <div><label>Qté</label><input type="text" value="${esc(l.qty)}" data-f="qty"></div>
-          <div><label>Poids</label><input type="text" value="${esc(l.poids)}" data-f="poids" placeholder="laisser vide si à la pièce" ${l.venduPiece?"disabled":""}></div>
+          <div><label>Poids</label><input type="text" value="${esc(l.poids)}" data-f="poids" placeholder="vide = à la pièce" ></div>
           <div><label>Prix HT ${l.venduPiece?"/ pièce":"/ kg"}</label><input type="text" inputmode="decimal" value="${esc(l.prixHT)}" data-f="prixHT"></div>
         </div>
         <div class="chkline"><input type="checkbox" ${l.venduPiece?"checked":""} data-f="venduPiece"><span>Vendu à la pièce (pas de poids)</span></div>
@@ -3757,10 +3763,15 @@ function renderOrderArea(){
         const chip = card.querySelector(".chip");
         if(chip) chip.textContent = line.rupture ? "RUPTURE" : (line.offert ? "OFFERT" : lineTotalHT(line).toFixed(2) + " € HT");
       }
+      if(f === "poids"){
+        autoPiece(line);
+        const cb = card.querySelector('input[data-f="venduPiece"]'); if(cb) cb.checked = !!line.venduPiece;
+        const pin = card.querySelector('input[data-f="prixHT"]'); const lab = pin && pin.previousElementSibling; if(lab) lab.textContent = "Prix HT " + (line.venduPiece ? "/ pièce" : "/ kg");
+        const chip = card.querySelector(".chip"); if(chip && !line.rupture && !line.offert) chip.textContent = lineTotalHT(line).toFixed(2) + " € HT";
+      }
       if(f === "venduPiece"){
         const poidsInput = card.querySelector('input[data-f="poids"]');
         if(poidsInput){
-          poidsInput.disabled = line.venduPiece;
           if(line.venduPiece){ poidsInput.value = ""; line.poids = ""; }
         }
       }
@@ -3926,7 +3937,7 @@ function buildPdf(client, lines, meta, targetDoc){
       doc.setFont("helvetica","bold"); doc.text("RUPTURE", colUnitRight, y, {align:"right"}); doc.setFont("helvetica","normal");
     }else{
       doc.text(l.venduPiece ? "à la pièce" : (l.poids ? String(l.poids)+" kg" : ""), 108, y);
-      doc.text((l.piece && String(l.piece).trim() !== "-") ? String(l.piece) : "", 128, y);
+      doc.text((l.piece && String(l.piece).trim() !== "-") ? String(l.piece) : (l.venduPiece && !l.rupture && String(l.qty||"").trim() ? String(l.qty) : ""), 128, y);
       doc.setFontSize(9.5);
       if(l.offert){ doc.setFont("helvetica","bold"); doc.setFontSize(10); doc.text("OFFERT", colUnitRight, y, {align:"right"}); doc.setFont("helvetica","normal"); }
       else doc.text((unitPrix ? unitPrix.toFixed(2)+" €/"+(l.venduPiece?"pièce":"kg") : ""), colUnitRight, y, {align:"right"});
@@ -4151,6 +4162,7 @@ function printTourneeBons(dateIso){
 function generateForClient(clientId){
   const client = state.clients.find(c=>c.id===clientId);
   const lines = state.products.filter(p=>p.clientId===clientId);
+  lines.forEach(autoPiece);
   if(!client){ return; }
   if(lines.length===0){ alert("Ce client n'a aucun produit — ajoutez-en au moins un."); return; }
 
@@ -4257,7 +4269,7 @@ function renderHistoryEdit(){
         <div class="row"><div><label>Désignation</label><input type="text" value="${esc(l.designation)}" data-f="designation"></div></div>
         <div class="row">
           <div><label>Qté / colis</label><input type="text" inputmode="decimal" value="${esc(l.qty)}" data-f="qty"></div>
-          <div><label>Poids</label><input type="text" inputmode="decimal" value="${esc(l.poids)}" data-f="poids" ${l.venduPiece?"disabled":""}></div>
+          <div><label>Poids</label><input type="text" inputmode="decimal" value="${esc(l.poids)}" data-f="poids" ></div>
           <div><label>Pièce</label><input type="text" value="${esc(l.piece)}" data-f="piece"></div>
           <div><label>Prix HT ${l.venduPiece?"/ pièce":"/ kg"}</label><input type="text" inputmode="decimal" value="${esc(l.prixHT)}" data-f="prixHT"></div>
         </div>
@@ -4301,9 +4313,9 @@ function renderHistoryEdit(){
         d.lines[i][other] = false;
         const ob = e.target.closest(".card").querySelector('[data-f="'+other+'"]'); if(ob) ob.checked = false;
       }
+      if(f==="poids"){ autoPiece(d.lines[i]); const cb = e.target.closest(".card").querySelector('[data-f="venduPiece"]'); if(cb) cb.checked = !!d.lines[i].venduPiece; }
       if(f==="venduPiece"){
         const pi = e.target.closest(".card").querySelector('[data-f="poids"]');
-        pi.disabled = d.lines[i].venduPiece;
         if(d.lines[i].venduPiece){ pi.value = ""; d.lines[i].poids = ""; }
       }
     });
