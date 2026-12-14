@@ -5297,7 +5297,7 @@ function cmdJourDate(iso){
 // Envoi AUSSI par e-mail (en plus du SMS/WhatsApp) : Nadaud d'office, ou tout fournisseur avec une adresse e-mail
 function cmdEstMail(fid){ const c = cmdContact(fid); return !!(c.mail || c.parMail); }
 function cmdDateLongue(iso){ const d = new Date(iso + "T00:00:00"); const [y,m,dd] = iso.split("-"); return ["Dimanche","Lundi","Mardi","Mercredi","Jeudi","Vendredi","Samedi"][d.getDay()] + " " + dd + "/" + m + "/" + y; }
-function cmdMailObjet(fid){ const f = cmdFourn(fid); const [y,m,dd] = cmdView.date.split("-"); return "CDE " + String(f ? f.societe : "").toUpperCase() + " " + dd + "/" + m + "/" + y; }
+function cmdMailObjet(fid){ const f = cmdFourn(fid); const [y,m,dd] = cmdView.date.split("-"); return "CDE MEAT EAT " + dd + "/" + m + "/" + y; }
 // Mail : le prénom du client seul (« Akim »), sans le nom de la boucherie
 function cmdNomMail(cl){ const court = cl.court || cmdClientCourt(cl.id, cl.nom); return court; }
 function cmdMailText(g){
