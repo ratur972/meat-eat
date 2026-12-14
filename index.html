@@ -541,6 +541,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
   a.cmd-send{text-decoration:none;display:block}
   .cmd-preview{margin-top:12px;padding:12px;border:1px solid var(--border);border-radius:14px;background:var(--surface2)}
   .cmd-preview textarea{font-size:16px;line-height:1.4}
+  .cmd-prix{grid-column:1/-1;display:flex;align-items:center;gap:8px;margin-top:2px}
+  .cmd-prix input{max-width:110px;min-height:36px;padding:4px 8px}
   .cmd-fhead{display:flex;align-items:center;gap:10px;flex-wrap:wrap;width:100%;background:none;border:0;color:var(--fg);font:inherit;font-size:1.12rem;text-align:left;padding:4px 0;cursor:pointer;min-height:44px}
   .cmd-fhead .sub{font-size:.9rem;margin-left:auto}
   .cmd-chev{width:18px;color:var(--muted)}
@@ -552,7 +554,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
   .cmd-add select,.cmd-add input{width:100%}
   @media(max-width:640px){
     .cmd-head{display:none}
-    .cmd-line{grid-template-columns:64px 84px 1fr 48px}
+    .cmd-line{grid-template-columns:58px 104px 1fr 48px}
     .cmd-prod{grid-column:1/4}.cmd-four{grid-column:1/4}.cmd-del{grid-column:4;grid-row:1}
     .cmd-qty{grid-row:1}.cmd-unit{grid-row:1}
   }
@@ -5172,7 +5174,7 @@ function cmdLigneHtml(cmd, l){
     <div class="cmd-prod"><input type="text" value="${cmdH(l.produit)}" data-f="produit" list="cmdVocabList"></div>
     <div class="cmd-four"><select data-f="fournisseurId">${fOpts}</select></div>
     <div class="cmd-del"><button class="btn btn-sm btn-ghost" data-action="cmdDelLine" title="Supprimer la ligne">✕</button></div>
-    ${l.prix ? `<div class="sub" style="grid-column:1/-1">💶 Prix vendu : ${cmdH(l.prix)} €${l.unite==="kg" ? " / kg" : ""}</div>` : ""}
+    <div class="cmd-prix"><span class="sub">💶 Prix vendu</span><input type="text" inputmode="decimal" value="${cmdH(l.prix||"")}" data-f="prix" placeholder="—"><span class="sub">€${l.unite==="kg" ? " / kg" : ""}</span></div>
     ${l.aVerifier ? `<div class="cmd-heard">⚠️ À vérifier — entendu : « ${cmdH(l.entendu||"")} » <button class="btn btn-sm btn-ghost" data-action="cmdOkLine">C'est bon</button></div>` : ""}
   </div>`;
 }
@@ -5496,6 +5498,12 @@ function initCommandes(){
       const lineEl = t.closest("[data-l]"); if(!lineEl) return;
       const l = cmd.lignes.find(x=>x.id===lineEl.dataset.l); if(!l) return;
       const f = t.dataset.f;
+      if(f==="prix"){
+        // correction du prix (mal lu sur la photo, ou prix changé) : on met aussi à jour les Tarifs de la semaine
+        l.prix = t.value.trim().replace(".",",");
+        if(l.prix && l.grilleId && cmd.clientId) cmdEnregistrePrix(l.grilleId, cmd.clientId, l.prix, cmd.date);
+        scheduleAutoPush(); return;
+      }
       if(f==="fournisseurId"){ l.fournisseurId = t.value || null; l.fournisseurChoisi = true; l.fournisseurAuto = false; }
       else if(f==="produit"){
         l.produit = t.value.trim();
