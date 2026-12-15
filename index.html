@@ -3328,7 +3328,24 @@ document.getElementById("addProductBtn").addEventListener("click", ()=> addProdu
     let c = state.clients.find(x=>norm(x.nom)===n);
     if(c) return c;
     const hits = state.clients.filter(x=>{ const m=norm(x.nom); return m.includes(n) || n.includes(m); });
-    return hits.length===1 ? hits[0] : null;
+    if(hits.length===1) return hits[0];
+    // Sans les espaces (« Lefrancois » = « Le François ») et sans les mots génériques (BIE, SARL…).
+    const GEN = new Set("sarl sas sasu eurl sa ste societe boucherie bie boucher".split(" "));
+    const core = t => norm(t).split(" ").filter(w=>w && !GEN.has(w)).join("");
+    const nc = core(name);
+    if(nc){
+      const h2 = state.clients.filter(x=>{ const m=core(x.nom); return m && (m===nc || m.includes(nc) || nc.includes(m)); });
+      if(h2.length===1) return h2[0];
+    }
+    // Prénom du client (Carole, Momo, Said…) : même liste que la prise de commande.
+    try{
+      const al = (typeof CMD_PRENOMS!=="undefined" && CMD_PRENOMS[n.replace(/\s+/g,"")]) || null;
+      if(al){
+        const h3 = state.clients.filter(x=>{ const m=core(x.nom); return al.some(k=>m.includes(k.replace(/\s+/g,""))); });
+        if(h3.length===1) return h3[0];
+      }
+    }catch(e){}
+    return null;
   }
   function doImport(){
     const msg = document.getElementById("importMsg");
