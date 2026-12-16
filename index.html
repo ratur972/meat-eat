@@ -2153,19 +2153,20 @@ function frHtml(){
   const starts = [curStart, curStart-1, curStart-2];
   const lab = y => String(y+1);
   const sy = starts.indexOf(frView.exoStart) >= 0 ? frView.exoStart : curStart;
-  const cat = frView.cat === "all" || FR_CATS.some(c=>c[0]===frView.cat) ? frView.cat : "all";
-  const catName = cat === "all" ? "Total des frais" : FR_CATS.find(c=>c[0]===cat)[1];
+  const cat = frView.cat === "all" || frView.cat === "km" || FR_CATS.some(c=>c[0]===frView.cat) ? frView.cat : "all";
+  const catName = cat === "all" ? "Total des frais" : cat === "km" ? "Frais kilométriques" : FR_CATS.find(c=>c[0]===cat)[1];
   const monthKey = (st, i) => { const m = (8 + i) % 12, yc = st + (8 + i >= 12 ? 1 : 0); return { k: yc + "-" + String(m+1).padStart(2,"0"), m, yc }; };
   const getS = st => { const a = []; for(let i=0;i<12;i++){ const mk = monthKey(st,i); a.push({ k:mk.k, m:mk.m, yc:mk.yc, v: mk.k > nowKey ? null : frVal(mk.k, cat), partial: mk.k === nowKey }); } return a; };
   const nFull = sy === curStart ? ((n.getMonth() + 4) % 12) : 12;
   const exoOpts = starts.map(y=>`<option value="${y}" ${y===sy?"selected":""}>Exercice ${lab(y)}</option>`).join("");
-  const catOpts = `<option value="all" ${cat==="all"?"selected":""}>Tous les frais</option>` + FR_CATS.map(c=>`<option value="${c[0]}" ${cat===c[0]?"selected":""}>${c[1]}</option>`).join("");
+  const catOpts = `<option value="all" ${cat==="all"?"selected":""}>Tous les frais</option><option value="km" ${cat==="km"?"selected":""}>Frais kilométriques (prix au kilo)</option>` + FR_CATS.map(c=>`<option value="${c[0]}" ${cat===c[0]?"selected":""}>${c[1]}</option>`).join("");
   let cy = parseInt(frView.cmp, 10); if(!cy || cy === sy || starts.indexOf(cy) < 0) cy = sy - 1;
   let cmpOpts = `<option value="" ${frView.cmp===""?"selected":""}>Exercice précédent (${lab(sy-1)})</option>`;
   starts.forEach(y=>{ if(y !== sy && y !== sy-1) cmpOpts += `<option value="${y}" ${String(frView.cmp)===String(y)?"selected":""}>Exercice ${lab(y)}</option>`; });
   cmpOpts += `<option value="all" ${frView.cmp==="all"?"selected":""}>Toutes les années</option>`;
   const head = `<div class="row" style="gap:8px;margin-bottom:8px"><div><label>Exercice</label><select id="frExo">${exoOpts}</select></div><div><label>Comparer avec</label><select id="frCmp">${cmpOpts}</select></div></div><div style="margin-bottom:8px"><label>Catégorie</label><select id="frCat">${catOpts}</select></div>`;
   const noteTxt = `<div class="sub" style="margin-top:6px;font-size:.82rem">Frais = « TOTAL DÉPENSES » de ton tableau « Frais du mois » (salaires, impôts, URSSAF et assurances compris), hors achats de marchandises. Données reprises à partir de septembre 2024. Plus de frais que l'autre exercice = en rouge.</div>`;
+  if(cat === "km") return head + frKmHtml(frView.cmp === "all" ? starts : [sy, cy]);
   const hasAny = [sy].concat(frView.cmp === "all" ? starts : [cy]).some(st=>getS(st).some(p=>p.v !== null));
   if(!hasAny) return head + `<div class="empty">Aucun frais enregistré sur cet exercice.</div>` + noteTxt;
 
@@ -2190,7 +2191,7 @@ function frHtml(){
         return `<div class="meta"><span>${lab(sy)} vs ${lab(e.st)} (mêmes ${nFull} mois)</span><span style="color:${frEcartCol(d)}"><strong>${frEcartTxt(d)} (${d>=0?"+":"−"}${Math.abs(p).toFixed(0)} %)</strong></span></div>`; }).join(""); }
     return head + `<div class="sub" style="margin-bottom:4px">${catName} par mois, de septembre à août — ${exos.map(e=>`<span style="color:${e.color}">■</span> ${lab(e.st)}`).join(" · ")}</div>` + mcLinesSvg(exos) +
       `<table style="width:100%;border-collapse:collapse;font-size:.78rem;margin-top:8px"><tr style="color:var(--muted)"><th></th>${hd}</tr>${rows}</table>` + evo +
-      (exos.some(e=>e.s.some(p=>p.partial && p.v!==null)) ? `<div class="sub" style="margin-top:6px;font-size:.82rem">* Mois en cours, pas terminé.</div>` : "") + (cat === "all" ? frKmHtml(starts) : "") + noteTxt;
+      (exos.some(e=>e.s.some(p=>p.partial && p.v!==null)) ? `<div class="sub" style="margin-top:6px;font-size:.82rem">* Mois en cours, pas terminé.</div>` : "") + frKmHtml(starts) + noteTxt;
   }
 
   const A = getS(sy), B = getS(cy);
@@ -2238,7 +2239,7 @@ function frHtml(){
   }
   return head + `<div class="sub" style="margin-bottom:4px">${catName} · exercice ${lab(sy)} (1er sept. → 31 août) — <span style="color:#fff">■</span> ${lab(sy)} · <span style="color:#6b6f77">■</span> ${lab(cy)}</div>` + mcSvg(series) +
     `<table style="width:100%;border-collapse:collapse;font-size:.82rem;margin-top:8px"><tr style="color:var(--muted)"><th style="text-align:left;padding:3px 4px"></th><th style="text-align:right;padding:3px 4px">${lab(sy)}</th><th style="text-align:right;padding:3px 4px">${lab(cy)}</th><th style="text-align:right;padding:3px 4px">Écart</th></tr>${rows}</table>` +
-    sum + (series.some(p=>p.partial && p.cur!==null) ? `<div class="sub" style="margin-top:6px;font-size:.82rem">* Mois en cours, pas terminé : il n'entre pas dans l'écart.</div>` : "") + (cat === "all" ? frKmHtml([sy, cy]) : "") + det + noteTxt;
+    sum + (series.some(p=>p.partial && p.cur!==null) ? `<div class="sub" style="margin-top:6px;font-size:.82rem">* Mois en cours, pas terminé : il n'entre pas dans l'écart.</div>` : "") + frKmHtml([sy, cy]) + det + noteTxt;
 }
 function renderFrais(){
   const el = document.getElementById("fraisContent"); if(!el) return;
@@ -2258,7 +2259,7 @@ function frKmHtml(sts){
   const pkF = x => x === null ? "—" : x.toLocaleString("fr-FR",{minimumFractionDigits:2,maximumFractionDigits:2}) + " €";
   const key = (st,i) => (st + (i >= 4 ? 1 : 0)) + "-" + String((8+i)%12+1).padStart(2,"0");
   const get = (st,i) => { const k = key(st,i), m = k > nowKey ? null : frLookup(k); return m && m.kg > 0 ? m : null; };
-  const t = `<h3 style="margin:16px 0 4px">Suivi kilométrique</h3>`;
+  const t = `<h3 style="margin:16px 0 4px">Frais kilométriques</h3>`;
   const data = sts.map(st=>[...Array(12).keys()].map(i=>get(st,i)));
   if(!data.some(a=>a.some(Boolean))) return t + `<div class="sub">Pas encore de poids ni de prix au kilo : réimporte ton tableau « Frais du mois » en bas de la page.</div>`;
   const table = (title, val, fmt, last, lastName) => {
