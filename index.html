@@ -2284,7 +2284,7 @@ function frKmCard(sy, cy, pairs){
   const f = x => x.toLocaleString("fr-FR",{minimumFractionDigits:2,maximumFractionDigits:2}) + " €/kg";
   let right = `<span style="color:var(--muted)">à importer</span>`;
   if(P.length){ const a = Math.round(avg(0)*100)/100, b = Math.round(avg(1)*100)/100, d = Math.round((a-b)*100)/100;
-    right = `<span>${f(a)} <span style="color:var(--muted)">vs ${f(b)}</span> <span style="color:${frEcartCol(d)}">${d>=0?"+":"−"}${f(Math.abs(d))}</span></span>`; }
+    right = `<span>${f(a)} <span style="color:var(--muted)">vs ${f(b)}</span> <span style="color:${d===0?"var(--muted)":(d>0?"var(--danger)":"var(--success)")}">${d>=0?"+":"−"}${f(Math.abs(d))}</span></span>`; }
   else if([sy,cy].some(st=>[...Array(12).keys()].some(i=>{ const m = frLookup((st+(i>=4?1:0)) + "-" + String((8+i)%12+1).padStart(2,"0")); return m && m.pk > 0; }))) right = `<span style="color:var(--muted)">voir le détail</span>`;
   return `<details class="card" style="margin-bottom:6px"><summary style="display:flex;justify-content:space-between;gap:8px"><strong>Frais kilométriques</strong>${right}</summary><div style="margin-top:6px"><div class="sub" style="font-size:.8rem">Prix au kilo = frais de transport ÷ poids. Pour info : déjà compris dans route, carburant et véhicules.</div>${frKmHtml([sy, cy], true)}</div></details>`;
 }
