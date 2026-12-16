@@ -2102,13 +2102,16 @@ function parseFraisGrid(sheets){
   const norm = x => String(x||"").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/\s+/g," ").trim();
   const num = x => typeof x === "number" ? x : 0;
   const noteOf = row => { const a = []; for(let c=3;c<=12;c++){ const v = row[c]; if(typeof v === "string" && /[A-Za-z0-9]/.test(v) && a.indexOf(v.trim()) < 0) a.push(v.trim()); } return a; };
+  // Suivi kilométrique : « 1 250 », 1250 ou « 1 250 km » → 1250 (pour info, jamais compté dans les frais).
+  const kmNum = v => { if(typeof v === "number") return v; const t = String(v||"").replace(/[\s\u00a0\u202f]/g,"").replace(",","."), q = t.match(/^(\d+(?:\.\d+)?)(?:kms?)?$/i); return q ? parseFloat(q[1]) : null; };
+  const kmOf = row => { const i = kmNum(row[9]); if(i) return i; let t = 0; for(let c=3;c<=8;c++) t += kmNum(row[c]) || 0; return t || null; };
   const out = {};
   sheets.forEach(sh=>{
     const m = norm(sh.name).match(/^([a-z]+)\s+(\d{2,4})$/); if(!m) return;
     const mo = XL_MOIS[m[1]]; if(!mo) return;
     let yr = parseInt(m[2], 10); if(yr < 100) yr += 2000;
     const k = yr + "-" + String(mo).padStart(2,"0"); if(k < "2024-09") return;
-    const lines = {}, notes = {}; let pend = [], gi = -1, prevBanque = false, tot = null, ca = null, ach = null;
+    const lines = {}, notes = {}; let pend = [], gi = -1, prevBanque = false, tot = null, ca = null, ach = null, kmv = null;
     Object.keys(sh.rows).map(Number).sort((a,b)=>a-b).forEach(r=>{
       const row = sh.rows[r], b = row[2]; if(typeof b !== "string") return;
       const l = norm(b), I = row[9];
@@ -2116,6 +2119,7 @@ function parseFraisGrid(sheets){
       if(k >= "2025-09" && typeof I === "number" && l.indexOf("total") !== 0) wk = I;
       if(l.indexOf("chiffre d'affaire") === 0){ ca = typeof I === "number" ? I : wk; return; }
       if(l === "achats ht"){ ach = typeof I === "number" ? I : wk; return; }
+      if(l.indexOf("suivi") === 0 && l.indexOf("kilom") > 0){ const x = kmOf(row); if(x) kmv = (kmv || 0) + x; return; }
       if(l.indexOf("marge") === 0 || l.indexOf("cumul") === 0 || l.indexOf("prix au kilo") === 0 || l.indexOf("prix aux kilo") === 0 || l.indexOf("suivi") === 0 || l.indexOf("total poids") === 0) return;
       if(l.indexOf("total depenses") === 0 && l.indexOf("exploitation") < 0){ tot = typeof I === "number" ? I : wk; return; }
       if(l.indexOf("total") === 0){
@@ -2134,7 +2138,7 @@ function parseFraisGrid(sheets){
     const c = {}, ll = {}; let s = 0;
     Object.keys(lines).forEach(g=>{ const t = Object.values(lines[g]).reduce((a,x)=>a+x,0); if(Math.abs(t) > 0.004){ c[g] = Math.round(t*100)/100; ll[g] = lines[g]; s += t; } });
     if(tot !== null && Math.abs(tot - s) > 0.01){ const d = Math.round((tot - s)*100)/100; c.autres = d; ll.autres = { "Écart avec le total du tableau": d }; }
-    if(Object.keys(c).length){ const nn = {}; Object.keys(notes).forEach(g=>{ if(!ll[g]) return; Object.keys(notes[g]).forEach(lb=>{ if(ll[g][lb] !== undefined) (nn[g] = nn[g] || {})[lb] = notes[g][lb]; }); }); out[k] = { c, l: ll }; if(Object.keys(nn).length) out[k].n = nn; if(ca !== null && ach !== null){ out[k].ca = Math.round(ca*100)/100; out[k].b = Math.round((ca - ach)*100)/100; } }
+    if(Object.keys(c).length){ const nn = {}; Object.keys(notes).forEach(g=>{ if(!ll[g]) return; Object.keys(notes[g]).forEach(lb=>{ if(ll[g][lb] !== undefined) (nn[g] = nn[g] || {})[lb] = notes[g][lb]; }); }); out[k] = { c, l: ll }; if(kmv !== null) out[k].km = Math.round(kmv*10)/10; if(Object.keys(nn).length) out[k].n = nn; if(ca !== null && ach !== null){ out[k].ca = Math.round(ca*100)/100; out[k].b = Math.round((ca - ach)*100)/100; } }
   });
   return out;
 }
@@ -2246,6 +2250,20 @@ function renderFrais(){
 // ---------- FINANCE > MARGE NETTE (marge brute − frais, comme la ligne « MARGE NETTE » du tableau « Frais du mois ») ----------
 let mnView = { exoStart:null, cmp:"" };
 function mnVal(k){ const m = frLookup(k); if(!m || typeof m.b !== "number") return null; return { b: m.b, f: frTot(m), n: m.b - frTot(m) }; }
+// Ligne « Suivi kilométrique » du tableau « Frais du mois » : affichée pour info, hors frais et hors marge nette.
+function mnKmHtml(sts){
+  const n = new Date(), nowKey = n.getFullYear() + "-" + String(n.getMonth()+1).padStart(2,"0"), lab = y => String(y+1);
+  const td = "padding:3px 3px;border-top:1px solid var(--border);text-align:right", f = x => x === null ? "—" : Math.round(x).toLocaleString("fr-FR") + " km";
+  const val = (st,i) => { const k = (st + (i >= 4 ? 1 : 0)) + "-" + String((8+i)%12+1).padStart(2,"0"), m = k > nowKey ? null : frLookup(k); return m && typeof m.km === "number" ? m.km : null; };
+  let rows = ""; const tot = sts.map(()=>null);
+  for(let i=0;i<12;i++){ const vs = sts.map(st=>val(st,i)); if(vs.every(v=>v===null)) continue;
+    vs.forEach((v,j)=>{ if(v !== null) tot[j] = (tot[j]||0) + v; });
+    const cur = (8+i)%12 === n.getMonth() && vs[0] !== null && sts[0] + (i >= 4 ? 1 : 0) === n.getFullYear();
+    rows += `<tr><td style="${td};text-align:left">${MOIS_COURTS[(8+i)%12].replace(".","")}${cur?" *":""}</td>` + vs.map(v=>`<td style="${td}">${f(v)}</td>`).join("") + `</tr>`; }
+  const t = `<h3 style="margin:14px 0 4px">Suivi kilométrique <span class="sub" style="font-weight:400">(pour info, hors frais)</span></h3>`;
+  if(!rows) return t + `<div class="sub">Pas encore de kilomètres : réimporte ton tableau « Frais du mois » dans Finance → Frais.</div>`;
+  return t + `<table style="width:100%;border-collapse:collapse;font-size:.8rem"><tr style="color:var(--muted)"><th></th>${sts.map(y=>`<th style="text-align:right;padding:3px 3px">${lab(y)}</th>`).join("")}</tr>${rows}<tr><td style="${td};text-align:left;font-weight:700">Total</td>${tot.map(v=>`<td style="${td};font-weight:700">${f(v)}</td>`).join("")}</tr></table>`;
+}
 function mnHtml(){
   const n = new Date(), nowKey = n.getFullYear() + "-" + String(n.getMonth()+1).padStart(2,"0");
   const curStart = n.getMonth() >= 8 ? n.getFullYear() : n.getFullYear() - 1;
@@ -2282,7 +2300,7 @@ function mnHtml(){
     if(nFull > 0 && nFull < 12){ const cm = cumN(exos.find(e=>e.main)); if(cm !== null) evo = exos.map(e=>{ const o = cumN(e); if(e.main || o === null) return ""; const d = cm - o;
       return `<div class="meta"><span>${lab(sy)} vs ${lab(e.st)} (cumul des ${nFull} premiers mois)</span><span style="color:${colN(d)}"><strong>${d>=0?"+":"−"}${fmtEur0(Math.abs(d))}</strong></span></div>`; }).join(""); }
     return head + `<div class="sub" style="margin-bottom:4px">Cumul de la marge nette depuis septembre — ${exos.map(e=>`<span style="color:${e.color}">■</span> ${lab(e.st)}`).join(" · ")}</div>` + mcLinesSvg(exos) +
-      `<table style="width:100%;border-collapse:collapse;font-size:.78rem;margin-top:8px"><tr style="color:var(--muted)"><th></th>${hd}</tr>${rows}</table>` + evo + (exos.some(e=>e.s.some(p=>p.partial&&p.v)) ? `<div class="sub" style="margin-top:6px;font-size:.82rem">* Mois en cours, pas terminé.</div>` : "") + note;
+      `<table style="width:100%;border-collapse:collapse;font-size:.78rem;margin-top:8px"><tr style="color:var(--muted)"><th></th>${hd}</tr>${rows}</table>` + evo + (exos.some(e=>e.s.some(p=>p.partial&&p.v)) ? `<div class="sub" style="margin-top:6px;font-size:.82rem">* Mois en cours, pas terminé.</div>` : "") + mnKmHtml(starts) + note;
   }
   const A = build(sy), B = build(cy);
   const tA = A.filter(p=>p.v).map(p=>`<tr><td style="${td};text-align:left">${MOIS_COURTS[p.m].replace(".","")}${p.partial?" *":""}</td><td style="${td}">${eur(p.v.b)}</td><td style="${td}">${eur(p.v.f)}</td><td style="${td};color:${colN(p.v.n)};font-weight:700">${eur(p.v.n)}</td><td style="${td};color:${colN(p.cum)}">${eur(p.cum)}</td></tr>`).join("");
@@ -2299,7 +2317,7 @@ function mnHtml(){
   return head + `<div class="sub" style="margin-bottom:4px">Marge nette par mois · exercice ${lab(sy)} — <span style="color:#fff">■</span> ${lab(sy)} · <span style="color:#6b6f77">■</span> ${lab(cy)}</div>` + mcSvg(series) +
     `<h3 style="margin:14px 0 4px">Exercice ${lab(sy)}</h3><table style="width:100%;border-collapse:collapse;font-size:.8rem"><tr style="color:var(--muted)"><th></th><th style="${th}">Marge brute</th><th style="${th}">Frais</th><th style="${th}">Marge nette</th><th style="${th}">Cumul</th></tr>${tA}</table>` +
     sum + (lastA && lastA.partial ? `<div class="sub" style="margin-top:6px;font-size:.82rem">* Mois en cours, pas terminé : il n'entre pas dans l'écart.</div>` : "") +
-    `<h3 style="margin:14px 0 4px">Comparaison avec ${lab(cy)}</h3><table style="width:100%;border-collapse:collapse;font-size:.8rem"><tr style="color:var(--muted)"><th></th><th style="${th}">Nette ${lab(sy)}</th><th style="${th}">Nette ${lab(cy)}</th><th style="${th}">Écart</th><th style="${th}">Cumul ${lab(cy)}</th></tr>${tB}</table>` + note;
+    `<h3 style="margin:14px 0 4px">Comparaison avec ${lab(cy)}</h3><table style="width:100%;border-collapse:collapse;font-size:.8rem"><tr style="color:var(--muted)"><th></th><th style="${th}">Nette ${lab(sy)}</th><th style="${th}">Nette ${lab(cy)}</th><th style="${th}">Écart</th><th style="${th}">Cumul ${lab(cy)}</th></tr>${tB}</table>` + mnKmHtml([sy, cy]) + note;
 }
 function renderMnette(){
   const el = document.getElementById("mnetteContent"); if(!el) return;
@@ -2323,7 +2341,7 @@ function renderMnette(){
       state.histFrais = Object.assign({}, old, got);
       scheduleAutoPush(); renderFrais(); renderMnette();
       const lbl = k => MOIS_COURTS[parseInt(k.slice(5),10)-1] + " " + k.slice(0,4);
-      res.innerHTML = `✅ <strong>${ks.length}</strong> mois lus (${lbl(ks[0])} → ${lbl(ks[ks.length-1])}), dont <strong>${changed}</strong> nouveau(x) ou modifié(s). Le mois en cours est marqué « * » tant qu'il n'est pas fini.`;
+      res.innerHTML = `✅ <strong>${ks.length}</strong> mois lus (${lbl(ks[0])} → ${lbl(ks[ks.length-1])}), dont <strong>${changed}</strong> nouveau(x) ou modifié(s). Suivi kilométrique trouvé sur <strong>${ks.filter(k=>typeof got[k].km === "number").length}</strong> mois. Le mois en cours est marqué « * » tant qu'il n'est pas fini.`;
     }catch(err){ res.innerHTML = `<span style="color:var(--danger)">Lecture impossible : ${esc(err && err.message ? err.message : err)}</span>`; }
     inp.value = "";
   });
