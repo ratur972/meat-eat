@@ -668,7 +668,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
   <!-- FINANCE -->
   <section id="finance">
     <div class="tiles">
-      <button class="tile" data-tab="marges"><span class="ico">📈</span><span class="t">Marges</span><span class="d">Combien rapporte chaque tournée, évolution par exercice</span></button>
+      <button class="tile" data-tab="marges"><span class="ico">📈</span><span class="t">Marge en valeurs</span><span class="d">Marge de ton tableau Excel, par exercice, mois et semaine</span></button>
       <button class="tile" data-tab="mnette"><span class="ico">🧮</span><span class="t">Marge nette</span><span class="d">Marge − frais, mois par mois et cumul de l'exercice</span></button>
       <button class="tile" data-tab="frais"><span class="ico">💸</span><span class="t">Frais</span><span class="d">Frais du mois par catégorie, comparés d'un exercice à l'autre</span></button>
     </div>
@@ -691,10 +691,9 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
 
   <!-- MARGES -->
   <section id="marges">
-    <div class="warn">Marge = prix de vente HT − prix d'achat (au kg × poids). Livraison non comptée. Seules les lignes avec un prix d'achat comptent.</div>
     <div id="margesContent"></div>
-    <details class="card" id="mgImp" style="margin-top:12px"><summary><strong>📥 Mettre à jour l'historique depuis mon tableau Excel</strong></summary>
-      <div class="sub" style="margin:8px 0">Choisis ton fichier « Tableau des marges en valeurs » (.xlsx). L'app lit les mois terminés (ventes et marge) et met à jour les courbes de comparaison. Le mois en cours et les mois vides sont ignorés. Le fichier reste sur ton appareil. Pas besoin d'une nouvelle version de l'app.</div>
+    <details class="card" id="mgImp" style="margin-top:12px"><summary><strong>📥 Mettre à jour la marge depuis mon tableau Excel</strong></summary>
+      <div class="sub" style="margin:8px 0">Choisis ton fichier « Tableau des marges en valeurs » (.xlsx). L'app reprend les ventes et la marge de chaque mois et de chaque semaine, mois en cours compris. Réimporte-le quand le tableau change. Les mois vides sont ignorés. Le fichier reste sur ton appareil. Pas besoin d'une nouvelle version de l'app.</div>
       <input type="file" id="mgImpFile" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
       <div id="mgImpRes" class="sub" style="margin-top:8px"></div>
     </details>
@@ -792,8 +791,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     <div class="card helpcard"><strong>🕘 Bons déjà faits</strong>
       <div class="sub" style="margin-top:6px;line-height:1.55">Choisissez un client : retélécharger le PDF, filtrer par date, <b>Corriger</b> un bon (même numéro, PDF régénéré : remplacer l'exemplaire imprimé) ou le supprimer.</div>
     </div>
-    <div class="card helpcard"><strong>💰 Marges</strong>
-      <div class="sub" style="margin-top:6px;line-height:1.55">Dans « Recevoir les produits », saisissez le <b>prix d'achat HT au kg</b> (ou par pièce) de chaque ligne : la marge s'affiche sous le champ. La page Marges donne la marge par semaine, par tournée, par client et par produit, puis par mois. Les lignes sans prix d'achat ne sont pas comptées.</div>
+    <div class="card helpcard"><strong>💰 Marge en valeurs</strong>
+      <div class="sub" style="margin-top:6px;line-height:1.55">Dans « Recevoir les produits », saisissez le <b>prix d'achat HT au kg</b> (ou par pièce) de chaque ligne : la marge s'affiche sous le champ. La page « Marge en valeurs » affiche les chiffres de ton tableau Excel importé ; en dessous, le détail par tournée, client et produit vient des bons. Les lignes sans prix d'achat ne sont pas comptées.</div>
     </div>
     <div class="card helpcard"><strong>📦 Catalogue et 👥 Clients</strong>
       <div class="sub" style="margin-top:6px;line-height:1.55">Catalogue : ajouter / modifier les produits habituels. Clients : coordonnées et « Règles de ce client » (tout halal, pas de prix pré-rempli, frais de livraison par défaut). Ces deux pages sont dans ⚙️ Réglages.</div>
@@ -1316,29 +1315,7 @@ let mcView = { gran:"exo", metric:"marge", prevYearSel:null, exoStart:null, exoC
 const MOIS_COURTS = ["janv.","févr.","mars","avr.","mai","juin","juil.","août","sept.","oct.","nov.","déc."];
 const fmtEur0 = n => Math.round(n).toLocaleString("fr-FR") + " €";
 function isoWeeksIn(y){ const i = isoWeekInfo(y+"-12-28"); return i ? i.week : 52; }
-function mcBuckets(){
-  const wk = {}, mo = {};
-  (state.history||[]).forEach(h=>{
-    if(!h.date) return;
-    const info = isoWeekInfo(h.date); if(!info) return;
-    // MÊME CALCUL QUE TON EXCEL : ventes HT (produits + livraison facturée) − achats HT.
-    // Achats = prix d'achat × quantité des lignes qui ont un prix d'achat.
-    let ventes = parseFloat(h.fraisLivraison) || 0, achats = 0, sans = 0;
-    (h.lines||[]).forEach(l=>{
-      if(l.rupture) return;
-      const v = lineTotalHT(l); ventes += v;
-      const q = lineQtyOf(l), pa = numOf(l.prixAchatKg);
-      if(pa >= 0 && q > 0) achats += pa * q; else if(v > 0) sans++;
-    });
-    [[wk, info.year+"-"+info.week],[mo, h.date.slice(0,7)]].forEach(([m,k])=>{
-      const b = m[k] = m[k] || {ca:0, marge:0, sans:0};
-      b.ca += ventes; b.marge += ventes - achats; b.sans += sans;
-    });
-  });
-  return {wk, mo};
-}
 function mcSeries(){
-  const {wk, mo} = mcBuckets();
   const man = state.prevYear || {};
   const key = mcView.metric;
   const out = [];
@@ -1348,10 +1325,10 @@ function mcSeries(){
     const list = [];
     for(let i=0;i<12;i++){ list.push({y,w}); w--; if(w<1){ y--; w = isoWeeksIn(y); } }
     list.reverse().forEach(({y,w})=>{
-      // Tableau Excel en priorité (comme la vue « mois »), sinon les bons de l'appli.
+      // Uniquement le tableau Excel importé (jamais les bons).
       const ck = y+"-"+w, pk = (y-1)+"-"+w;
-      const cx = xlWeek(ck), px = xlWeek(pk), c = cx ? null : wk[ck], p = px ? null : wk[pk];
-      out.push({ label:"S"+w, long:"Semaine "+w, cur: cx ? cx[key] : (c ? c[key] : null), prev: px ? px[key] : (p ? p[key] : null), sans: (c ? c.sans : 0) + (p ? p.sans : 0) });
+      const cx = xlWeek(ck), px = xlWeek(pk);
+      out.push({ label:"S"+w, long:"Semaine "+w, cur: cx ? cx[key] : null, prev: px ? px[key] : null });
     });
   } else {
     const now = new Date();
@@ -1363,12 +1340,10 @@ function mcSeries(){
       const ck = y+"-"+mm, pk = (y-1)+"-"+mm;
       const manVal = k => (man[k] && man[k][key] !== "" && man[k][key] != null && !isNaN(numOf(man[k][key]))) ? numOf(man[k][key]) : null;
       const xl = k => xlLookup(k) ? xlLookup(k)[key] : null;
-      // Année précédente : chiffre saisi à la main > tableau Excel > bons de l'appli.
-      let prev = manVal(pk); if(prev === null) prev = xl(pk); if(prev === null && mo[pk]) prev = mo[pk][key];
-      // Cette année : tableau Excel s'il couvre le mois, sinon les bons de l'appli.
-      let cur = xl(ck); if(cur === null && mo[ck]) cur = mo[ck][key];
-      const usedAppCur = xl(ck) === null && mo[ck], usedAppPrev = manVal(pk) === null && xl(pk) === null && mo[pk];
-      out.push({ label:MOIS_COURTS[m], long:MOIS_COURTS[m]+" "+y, cur, prev, sans: (usedAppCur ? mo[ck].sans : 0) + (usedAppPrev ? mo[pk].sans : 0) });
+      // Année précédente : chiffre saisi à la main, sinon tableau Excel.
+      let prev = manVal(pk); if(prev === null) prev = xl(pk);
+      const cur = xl(ck); // tableau Excel uniquement
+      out.push({ label:MOIS_COURTS[m], long:MOIS_COURTS[m]+" "+y, cur, prev });
     });
   }
   return out;
@@ -1412,30 +1387,11 @@ function mcTableHtml(series){
   return `<table style="width:100%;border-collapse:collapse;font-size:.82rem;margin-top:8px"><tr style="color:var(--muted)"><th style="text-align:left;padding:3px 4px"></th><th style="text-align:right;padding:3px 4px">Cette année</th><th style="text-align:right;padding:3px 4px">An dernier</th><th style="text-align:right;padding:3px 4px">Écart</th></tr>${rows}</table>`;
 }
 function mcExoStartYear(){ if(mcView.exoStart) return mcView.exoStart; const n = new Date(); return n.getMonth() >= 8 ? n.getFullYear() : n.getFullYear() - 1; }
-function mcThuMonth(k){
-  const p = k.split("-").map(Number), j4 = new Date(Date.UTC(p[0],0,4)), dow = (j4.getUTCDay()+6)%7;
-  const th = new Date(j4.getTime() + ((p[1]-1)*7 - dow + 3)*864e5);
-  return th.getUTCFullYear() + "-" + String(th.getUTCMonth()+1).padStart(2,"0");
-}
-function mcExoMonth(k, key, isPrev, nowKey, bk){
+function mcExoMonth(k, key, isPrev, nowKey){
   const man = state.prevYear || {};
   if(isPrev){ const mv = man[k]; if(mv && mv[key] !== "" && mv[key] != null && !isNaN(numOf(mv[key]))) return { v:numOf(mv[key]) }; }
-  const x = xlLookup(k); if(x) return { v:x[key], partial:k===nowKey };
-  if(k === nowKey){
-    // Mois en cours : semaines du tableau Excel + bons de l'appli pour les semaines pas encore dans l'Excel.
-    const wks = Object.assign({}, HISTORIQUE_SEM, state.histExcelWeeks || {});
-    let v = 0, any = false;
-    Object.keys(wks).forEach(w=>{ if(mcThuMonth(w) === k){ v += wks[w][key]; any = true; } });
-    (state.history||[]).forEach(h=>{
-      if(!h.date || h.date.slice(0,7) !== k) return;
-      const info = isoWeekInfo(h.date); if(!info || wks[info.year+"-"+info.week]) return;
-      let ventes = parseFloat(h.fraisLivraison) || 0, achats = 0;
-      (h.lines||[]).forEach(l=>{ if(l.rupture) return; ventes += lineTotalHT(l); const q = lineQtyOf(l), pa = numOf(l.prixAchatKg); if(pa >= 0 && q > 0) achats += pa*q; });
-      v += key === "ca" ? ventes : ventes - achats; any = true;
-    });
-    if(any) return { v, partial:true };
-  }
-  if(bk.mo[k]) return { v:bk.mo[k][key] };
+  // Uniquement le tableau Excel importé. « le » = jour de l'import : importé avant la fin du mois, le chiffre reste marqué incomplet.
+  const x = xlLookup(k); if(x) return { v:x[key], partial: k === nowKey || (!!x.le && x.le.slice(0,7) <= k) };
   return { v:null };
 }
 function mcExoCmpSelect(sy, starts, lab, cy){
@@ -1462,7 +1418,7 @@ function mcLinesSvg(list){
   });
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Graphique">${g}</svg>`;
 }
-function mcExoAllHtml(key, bk, nowKey, sy, curStart){
+function mcExoAllHtml(key, nowKey, sy, curStart){
   const lab = y => String(y+1);
   const starts = [0,1,2,3].map(i=>curStart - i);
   const colors = ["#ffffff","#9aa0a6","#d4a24c","#4c8bd4"];
@@ -1470,7 +1426,7 @@ function mcExoAllHtml(key, bk, nowKey, sy, curStart){
     const vals = [], part = [];
     for(let i=0;i<12;i++){
       const m = (8 + i) % 12, yc = st + (8 + i >= 12 ? 1 : 0), ck = yc + "-" + String(m+1).padStart(2,"0");
-      const r = ck > nowKey ? { v:null } : mcExoMonth(ck, key, ck < curStart + "-09", nowKey, bk);
+      const r = ck > nowKey ? { v:null } : mcExoMonth(ck, key, ck < curStart + "-09", nowKey);
       vals.push(r.v); part.push(!!r.partial);
     }
     return { st, vals, part, color: colors[idx], main: st === sy };
@@ -1501,23 +1457,23 @@ function mcExoAllHtml(key, bk, nowKey, sy, curStart){
   return `<div class="row" style="gap:8px;margin-bottom:8px"><div><label>Exercice</label><select id="mcExoSel">${opts}</select></div><div><label>Comparer avec</label>${mcExoCmpSelect(sy, starts, lab, sy-1)}</div></div>` +
     `<div class="sub" style="margin-bottom:4px">${mt} par mois, de septembre à août — ${legend}</div>` + mcLinesSvg(exos) +
     `<table style="width:100%;border-collapse:collapse;font-size:.78rem;margin-top:8px"><tr style="color:var(--muted)"><th></th>${head}</tr>${rows}</table>` + evo +
-    (exos.some(e=>e.part.some(Boolean)) ? `<div class="sub" style="margin-top:6px;font-size:.82rem">* Mois en cours, pas terminé (total « à ce jour »).</div>` : "") +
+    (exos.some(e=>e.part.some(Boolean)) ? `<div class="sub" style="margin-top:6px;font-size:.82rem">* Mois pas terminé au moment de l'import (total « à ce jour »).</div>` : "") +
     `<div class="sub" style="margin-top:6px;font-size:.82rem">Calcul comme ton Excel : marge = ventes HT (livraison facturée comprise) − achats HT. Les années avant 2023 n'ont pas de chiffres dans l'appli.</div>`;
 }
 function mcExoHtml(){
-  const key = mcView.metric, bk = mcBuckets();
+  const key = mcView.metric;
   const sy = mcExoStartYear(), n = new Date();
   const nowKey = n.getFullYear() + "-" + String(n.getMonth()+1).padStart(2,"0");
   const curStart = n.getMonth() >= 8 ? n.getFullYear() : n.getFullYear() - 1;
-  if(mcView.exoCmp === "all") return mcExoAllHtml(key, bk, nowKey, sy, curStart);
+  if(mcView.exoCmp === "all") return mcExoAllHtml(key, nowKey, sy, curStart);
   let cy = parseInt(mcView.exoCmp, 10); if(!cy || cy === sy) cy = sy - 1;
   const series = [];
   for(let i=0;i<12;i++){
     const m = (8 + i) % 12, yc = sy + (8 + i >= 12 ? 1 : 0), mm = String(m+1).padStart(2,"0");
     const ck = yc + "-" + mm, pk = (yc + cy - sy) + "-" + mm;
-    const c = ck > nowKey ? { v:null } : mcExoMonth(ck, key, ck < curStart + "-09", nowKey, bk);
-    const p = mcExoMonth(pk, key, true, nowKey, bk);
-    series.push({ label:MOIS_COURTS[m].replace(".",""), long:MOIS_COURTS[m]+" "+yc, cur:c.v, prev:p.v, partial:!!c.partial, full: ck < nowKey });
+    const c = ck > nowKey ? { v:null } : mcExoMonth(ck, key, ck < curStart + "-09", nowKey);
+    const p = mcExoMonth(pk, key, true, nowKey);
+    series.push({ label:MOIS_COURTS[m].replace(".",""), long:MOIS_COURTS[m]+" "+yc, cur:c.v, prev:p.v, partial:!!c.partial, full: ck < nowKey && !c.partial, now: ck === nowKey });
   }
   const lab = y => String(y+1); // exercice nommé d'après l'année où il se termine
   const starts = [0,1,2,3].map(i=>curStart - i);
@@ -1551,21 +1507,22 @@ function mcExoHtml(){
   }
   const down = full.filter(p=>p.cur < p.prev).sort((a,b)=>(a.cur-a.prev)-(b.cur-b.prev)).slice(0,3);
   if(down.length) sum += `<div class="sub" style="margin-top:8px"><strong>Mois en recul :</strong><br>` + down.map(p=>`${p.long} : ${fmtEur0(p.cur)} contre ${fmtEur0(p.prev)}`).join("<br>") + `</div>`;
-  const star = series.some(p=>p.partial) ? `<div class="sub" style="margin-top:6px;font-size:.82rem">* Mois en cours, pas terminé : semaines du tableau Excel + bons de l'appli pour les semaines pas encore dans l'Excel. Il n'entre pas dans l'écart.</div>` : "";
-  const missing = series.some(p=>p.cur===null && p.prev!==null && p.full) ? `<div class="sub" style="margin-top:6px;color:var(--warn)">Certains mois de cet exercice n'ont pas de chiffre : réimporte ton Excel.</div>` : "";
+  const star = series.some(p=>p.partial) ? `<div class="sub" style="margin-top:6px;font-size:.82rem">* Mois pas terminé au moment de l'import : chiffre de ton dernier tableau Excel importé. Réimporte-le pour l'actualiser. Il n'entre pas dans l'écart.</div>` : "";
+  const noNow = series.some(p=>p.now && p.cur===null) ? `<div class="sub" style="margin-top:6px;color:var(--warn)">Le mois en cours n'est pas encore importé : choisis ton tableau Excel en bas de la page.</div>` : "";
+  const missing = noNow + (series.some(p=>p.cur===null && p.prev!==null && p.full) ? `<div class="sub" style="margin-top:6px;color:var(--warn)">Certains mois de cet exercice n'ont pas de chiffre : réimporte ton Excel.</div>` : "");
   return `<div class="row" style="gap:8px;margin-bottom:8px"><div><label>Exercice</label><select id="mcExoSel">${opts}</select></div><div><label>Comparer avec</label>${cmpSel}</div></div>` +
     `<div class="sub" style="margin-bottom:4px">${metricTxt} · exercice ${lab(sy)} (1er sept. → 31 août) — <span style="color:#fff">■</span> ${lab(sy)} · <span style="color:#6b6f77">■</span> ${lab(cy)}</div>` +
     mcSvg(series) +
     `<table style="width:100%;border-collapse:collapse;font-size:.82rem;margin-top:8px"><tr style="color:var(--muted)"><th style="text-align:left;padding:3px 4px"></th><th style="text-align:right;padding:3px 4px">${lab(sy)}</th><th style="text-align:right;padding:3px 4px">${lab(cy)}</th><th style="text-align:right;padding:3px 4px">Écart</th></tr>${rows}</table>` +
     sum + star + missing +
-    `<div class="sub" style="margin-top:6px;font-size:.82rem">Calcul comme ton Excel : marge = ventes HT (livraison facturée comprise) − achats HT. Chiffres de ton tableau Excel quand il couvre le mois, sinon calculés à partir des bons de l'appli.</div>`;
+    `<div class="sub" style="margin-top:6px;font-size:.82rem">Calcul comme ton Excel : marge = ventes HT (livraison facturée comprise) − achats HT. Chiffres de ton tableau Excel importé, pas des bons.</div>`;
 }
 function mcChartHtml(){
   if(mcView.gran === "exo") return mcExoHtml();
   const series = mcSeries();
   const metricTxt = mcView.metric === "marge" ? "marge" : "chiffre d'affaires HT";
   const anyCur = series.some(p=>p.cur!==null), anyPrev = series.some(p=>p.prev!==null);
-  if(!anyCur && !anyPrev) return `<div class="empty">Pas encore de bons sur cette période : le graphique apparaîtra dès qu'il y aura des bons faits.</div>`;
+  if(!anyCur && !anyPrev) return `<div class="empty">Pas de chiffres sur cette période : importe ton tableau Excel en bas de la page.</div>`;
   const both = series.filter(p=>p.cur!==null && p.prev!==null);
   let sum = "";
   if(both.length){
@@ -1576,12 +1533,10 @@ function mcChartHtml(){
     const down = both.filter(p=>p.cur < p.prev).sort((a,b)=>(a.cur-a.prev)-(b.cur-b.prev)).slice(0,3);
     if(down.length) sum += `<div class="sub" style="margin-top:8px"><strong>Là où ça recule le plus :</strong><br>` + down.map(p=>`${p.long} : ${fmtEur0(p.cur)} contre ${fmtEur0(p.prev)}`).join("<br>") + `</div>`;
   } else {
-    sum += `<div class="sub" style="margin-top:8px">Aucune période comparable avec l'an dernier pour l'instant.${mcView.gran==="month"?" Tu peux saisir les chiffres de l'an dernier ci-dessous.":" Les semaines de l'an dernier viennent du tableau Excel (bouton d'import en bas de la page Marges)."}</div>`;
+    sum += `<div class="sub" style="margin-top:8px">Aucune période comparable avec l'an dernier pour l'instant.${mcView.gran==="month"?" Tu peux saisir les chiffres de l'an dernier ci-dessous.":" Les semaines de l'an dernier viennent du tableau Excel (bouton d'import en bas de la page)."}</div>`;
   }
-  const sansTot = series.reduce((s,p)=>s+(p.sans||0),0);
-  const sansHtml = sansTot > 0 ? `<div class="sub" style="margin-top:6px;color:var(--warn)">⚠️ ${sansTot} ligne${sansTot>1?"s":""} de bon sans prix d'achat : leur vente est comptée mais pas leur achat, la marge de ces périodes est donc surestimée.</div>` : "";
-  return `<div class="sub" style="margin-bottom:4px">${metricTxt[0].toUpperCase()+metricTxt.slice(1)} — <span style="color:#fff">■</span> cette année · <span style="color:#6b6f77">■</span> même période l'an dernier</div>` + mcSvg(series) + mcTableHtml(series) + sum + sansHtml +
-    `<div class="sub" style="margin-top:6px;font-size:.82rem">Calcul comme ton Excel : marge = ventes HT (livraison facturée comprise) − achats HT. Chiffres de ton tableau Excel quand il couvre la période (semaine ou mois), sinon calculés à partir des bons de l'appli.</div>`;
+  return `<div class="sub" style="margin-bottom:4px">${metricTxt[0].toUpperCase()+metricTxt.slice(1)} — <span style="color:#fff">■</span> cette année · <span style="color:#6b6f77">■</span> même période l'an dernier</div>` + mcSvg(series) + mcTableHtml(series) + sum +
+    `<div class="sub" style="margin-top:6px;font-size:.82rem">Calcul comme ton Excel : marge = ventes HT (livraison facturée comprise) − achats HT. Chiffres de ton tableau Excel importé, pas des bons.</div>`;
 }
 function mcPrevInnerHtml(){
   const cy = new Date().getFullYear();
@@ -1613,7 +1568,7 @@ function margesChartShell(){
     </div>
     <div id="mcArea">${mcChartHtml()}</div>
     <details style="margin-top:10px" id="mcPrevBox"><summary class="sub">✏️ Saisir les chiffres de l'an dernier (par mois)</summary>
-      <div class="sub" style="margin:6px 0">À remplir seulement pour les mois où l'appli n'a pas de bons. Chiffres à reprendre de ta facturation (CA HT et marge).</div>
+      <div class="sub" style="margin:6px 0">À remplir seulement pour les mois absents du tableau Excel. Chiffres à reprendre de ta facturation (CA HT et marge).</div>
       <div id="mcPrevInner">${mcPrevInnerHtml()}</div></details></div>`;
 }
 function bindMargesChart(el){
@@ -2385,23 +2340,23 @@ function renderMnette(){
       const full = await xlsxAll(await f.arrayBuffer()), all = full.months;
       const now = new Date(), cur = now.getFullYear() + "-" + String(now.getMonth()+1).padStart(2,"0");
       const keep = {}, skipped = [];
-      Object.keys(all).sort().forEach(k=>{ const v = all[k]; if(k >= cur || !(v.ca > 0)) { if(v.ca > 0 || k === cur) skipped.push(lbl(k)); return; } keep[k] = v; });
+      Object.keys(all).sort().forEach(k=>{ const v = all[k]; if(k > cur || !(v.ca > 0)) { if(v.ca > 0 || k === cur) skipped.push(lbl(k)); return; } keep[k] = { ca: v.ca, marge: v.marge, le: todayStr() }; });
       const ks = Object.keys(keep);
-      if(!ks.length){ res.innerHTML = `<span style="color:var(--danger)">Aucun mois terminé trouvé dans ce fichier. Vérifie que c'est bien le tableau des marges.</span>`; return; }
+      if(!ks.length){ res.innerHTML = `<span style="color:var(--danger)">Aucun mois rempli trouvé dans ce fichier. Vérifie que c'est bien le tableau des marges.</span>`; return; }
       let changed = 0; const old = state.histExcel || {};
       ks.forEach(k=>{ const o = old[k] || HISTORIQUE_EXCEL[k]; if(!o || Math.abs(o.ca - keep[k].ca) > 0.5 || Math.abs(o.marge - keep[k].marge) > 0.5) changed++; });
       state.histExcel = Object.assign({}, old, keep);
-      // Semaines : les chiffres de l'Excel sont repris tels quels, sauf la semaine en cours (pas terminée).
+      // Semaines : les chiffres de l'Excel sont repris tels quels, semaine en cours comprise.
       const ci = isoWeekInfo(todayStr()), curWk = ci.year * 100 + ci.week, wkKeep = {};
       const wkNum = k => { const p = k.split("-"); return parseInt(p[0],10) * 100 + parseInt(p[1],10); };
-      Object.keys(full.weeks).forEach(k=>{ const w = full.weeks[k]; if(wkNum(k) >= curWk || !(w.ca > 0)) return; wkKeep[k] = { ca: w.ca, marge: w.marge }; });
+      Object.keys(full.weeks).forEach(k=>{ const w = full.weeks[k]; if(wkNum(k) > curWk || !(w.ca > 0)) return; wkKeep[k] = { ca: w.ca, marge: w.marge }; });
       const oldW = state.histExcelWeeks || {}; let wChanged = 0;
       Object.keys(wkKeep).forEach(k=>{ const o = oldW[k] || HISTORIQUE_SEM[k]; if(!o || Math.abs(o.ca - wkKeep[k].ca) > 0.5 || Math.abs(o.marge - wkKeep[k].marge) > 0.5) wChanged++; });
       state.histExcelWeeks = Object.assign({}, oldW, wkKeep);
       const wN = Object.keys(wkKeep).length;
       scheduleAutoPush();
       if(typeof renderMarges === "function") renderMarges();
-      res.innerHTML = `✅ <strong>${ks.length}</strong> mois lus (${lbl(ks[0])} → ${lbl(ks[ks.length-1])}), dont <strong>${changed}</strong> nouveau(x) ou modifié(s).<br><strong>${wN}</strong> semaines lues, dont <strong>${wChanged}</strong> nouvelle(s) ou modifiée(s).` + (skipped.length ? `<br>Ignorés (mois en cours ou pas terminé) : ${skipped.join(", ")}.` : "");
+      res.innerHTML = `✅ <strong>${ks.length}</strong> mois lus (${lbl(ks[0])} → ${lbl(ks[ks.length-1])}), dont <strong>${changed}</strong> nouveau(x) ou modifié(s).<br><strong>${wN}</strong> semaines lues, dont <strong>${wChanged}</strong> nouvelle(s) ou modifiée(s).` + (keep[cur] ? `<br>Mois en cours (${lbl(cur)}) : marge <strong>${keep[cur].marge.toLocaleString("fr-FR",{minimumFractionDigits:2,maximumFractionDigits:2})} €</strong>.` : "") + (skipped.length ? `<br>Ignorés (vides ou à venir) : ${skipped.join(", ")}.` : "");
     }catch(err){ res.innerHTML = `<span style="color:var(--danger)">Lecture impossible : ${esc(err && err.message ? err.message : err)}</span>`; }
     inp.value = "";
   });
@@ -2416,7 +2371,7 @@ const PAGE_INFO = {
   apercu:     { title:"Suivre la tournée", parent:"accueil" },
   historique: { title:"Bons déjà faits", parent:"accueil" },
   finance:    { title:"Finance", parent:"accueil" },
-  marges:     { title:"Marges", parent:"finance" },
+  marges:     { title:"Marge en valeurs", parent:"finance" },
   mnette:     { title:"Marge nette", parent:"finance" },
   frais:      { title:"Frais", parent:"finance" },
   grille:     { title:"Tarifs de la semaine", parent:"accueil" },
@@ -2915,20 +2870,20 @@ function renderMarges(){
     const byMonth = {};
     state.history.forEach(h=>{ const k = (h.date||"").slice(0,7) || "0000-00"; (byMonth[k] = byMonth[k] || []).push(...bonLinesCopy(h)); });
     const months = Object.keys(byMonth).sort().reverse();
-    html = back("home","Retour") + `<h3 style="margin:4px 0 8px">Cumul par mois</h3>` +
+    html = back("home","Retour") + `<h3 style="margin:4px 0 8px">Cumul des bons par mois</h3>` +
       (months.length ? months.map(k=>margeCardHtml(k==="0000-00" ? "Sans date" : new Date(k+"-01T00:00:00").toLocaleDateString("fr-FR",{month:"long",year:"numeric"}), sumMargins(byMonth[k]))).join("") : `<div class="empty">Aucun bon généré.</div>`);
   }
   else { // accueil
     v.level = "home";
     const shown = v.showAll ? wkKeys : wkKeys.slice(0,8);
-    html = margesChartShell() + marginBtn("🟢 Tournée en cours", sumMargins(currentLinesWithFrais()), `data-go="current"`) +
+    html = margesChartShell() + `<h3 style="margin:18px 0 4px">Détail par tournée (bons de l'appli)</h3><div class="sub" style="margin-bottom:8px">Calculé avec les bons, livraison non comptée, seulement les lignes avec un prix d'achat : ces chiffres peuvent différer du tableau Excel.</div>` + marginBtn("🟢 Tournée en cours", sumMargins(currentLinesWithFrais()), `data-go="current"`) +
       `<h3 style="margin:16px 0 6px">Semaines</h3>` +
       (wkKeys.length ? shown.map(k=>{
         const w = weeks[k];
         return marginBtn(w.info ? `Semaine ${w.info.week} — ${w.info.year}` : "Sans date", sumMargins([].concat(...Object.values(w.tournees))), `data-go="week" data-week="${k}"`);
       }).join("") : `<div class="empty">Aucun bon généré pour l'instant.</div>`) +
       (wkKeys.length > 8 && !v.showAll ? `<button class="btn btn-block btn-ghost" data-go="more">Voir les semaines plus anciennes</button>` : "") +
-      `<button class="btn btn-block btn-ghost" data-go="months" style="margin-top:10px">📅 Cumul par mois</button>`;
+      `<button class="btn btn-block btn-ghost" data-go="months" style="margin-top:10px">📅 Cumul des bons par mois</button>`;
   }
   el.innerHTML = html;
   if(v.level === "home") bindMargesChart(el);
