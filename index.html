@@ -2102,16 +2102,15 @@ function parseFraisGrid(sheets){
   const norm = x => String(x||"").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/\s+/g," ").trim();
   const num = x => typeof x === "number" ? x : 0;
   const noteOf = row => { const a = []; for(let c=3;c<=12;c++){ const v = row[c]; if(typeof v === "string" && /[A-Za-z0-9]/.test(v) && a.indexOf(v.trim()) < 0) a.push(v.trim()); } return a; };
-  // Suivi kilométrique : « 1 250 », 1250 ou « 1 250 km » → 1250 (pour info, jamais compté dans les frais).
-  const kmNum = v => { if(typeof v === "number") return v; const t = String(v||"").replace(/[\s\u00a0\u202f]/g,"").replace(",","."), q = t.match(/^(\d+(?:\.\d+)?)(?:kms?)?$/i); return q ? parseFloat(q[1]) : null; };
-  const kmOf = row => { const i = kmNum(row[9]); if(i) return i; let t = 0; for(let c=3;c<=8;c++) t += kmNum(row[c]) || 0; return t || null; };
+  // Section « SUIVI KILOMÉTRIQUE » : total poids marchandises et prix au kilo (transport / poids), jamais comptés dans les frais.
+  const kgNum = v => { if(typeof v === "number") return v; const t = String(v||"").replace(/[\s\u00a0\u202f]/g,"").replace(",","."), q = t.match(/^(\d+(?:\.\d+)?)(?:kgs?)?$/i); return q ? parseFloat(q[1]) : 0; };
   const out = {};
   sheets.forEach(sh=>{
     const m = norm(sh.name).match(/^([a-z]+)\s+(\d{2,4})$/); if(!m) return;
     const mo = XL_MOIS[m[1]]; if(!mo) return;
     let yr = parseInt(m[2], 10); if(yr < 100) yr += 2000;
     const k = yr + "-" + String(mo).padStart(2,"0"); if(k < "2024-09") return;
-    const lines = {}, notes = {}; let pend = [], gi = -1, prevBanque = false, tot = null, ca = null, ach = null, kmv = null;
+    const lines = {}, notes = {}; let pend = [], gi = -1, prevBanque = false, tot = null, ca = null, ach = null, kg = 0, pk = 0, pkn = [];
     Object.keys(sh.rows).map(Number).sort((a,b)=>a-b).forEach(r=>{
       const row = sh.rows[r], b = row[2]; if(typeof b !== "string") return;
       const l = norm(b), I = row[9];
@@ -2119,8 +2118,9 @@ function parseFraisGrid(sheets){
       if(k >= "2025-09" && typeof I === "number" && l.indexOf("total") !== 0) wk = I;
       if(l.indexOf("chiffre d'affaire") === 0){ ca = typeof I === "number" ? I : wk; return; }
       if(l === "achats ht"){ ach = typeof I === "number" ? I : wk; return; }
-      if(l.indexOf("suivi") === 0 && l.indexOf("kilom") > 0){ const x = kmOf(row); if(x) kmv = (kmv || 0) + x; return; }
-      if(l.indexOf("marge") === 0 || l.indexOf("cumul") === 0 || l.indexOf("prix au kilo") === 0 || l.indexOf("prix aux kilo") === 0 || l.indexOf("suivi") === 0 || l.indexOf("total poids") === 0) return;
+      if(l.indexOf("total poids") === 0){ kg = kgNum(I); if(!kg) for(let c=3;c<=8;c++) kg += kgNum(row[c]); return; }
+      if(/^prix aux? kilo/.test(l)){ pk = num(I); pkn = noteOf(row); return; }
+      if(l.indexOf("marge") === 0 || l.indexOf("cumul") === 0 || l.indexOf("suivi") === 0) return;
       if(l.indexOf("total depenses") === 0 && l.indexOf("exploitation") < 0){ tot = typeof I === "number" ? I : wk; return; }
       if(l.indexOf("total") === 0){
         if(l.indexOf("transport") >= 0 || l.indexOf("exploitation") >= 0) return;
@@ -2138,7 +2138,7 @@ function parseFraisGrid(sheets){
     const c = {}, ll = {}; let s = 0;
     Object.keys(lines).forEach(g=>{ const t = Object.values(lines[g]).reduce((a,x)=>a+x,0); if(Math.abs(t) > 0.004){ c[g] = Math.round(t*100)/100; ll[g] = lines[g]; s += t; } });
     if(tot !== null && Math.abs(tot - s) > 0.01){ const d = Math.round((tot - s)*100)/100; c.autres = d; ll.autres = { "Écart avec le total du tableau": d }; }
-    if(Object.keys(c).length){ const nn = {}; Object.keys(notes).forEach(g=>{ if(!ll[g]) return; Object.keys(notes[g]).forEach(lb=>{ if(ll[g][lb] !== undefined) (nn[g] = nn[g] || {})[lb] = notes[g][lb]; }); }); out[k] = { c, l: ll }; if(kmv !== null) out[k].km = Math.round(kmv*10)/10; if(Object.keys(nn).length) out[k].n = nn; if(ca !== null && ach !== null){ out[k].ca = Math.round(ca*100)/100; out[k].b = Math.round((ca - ach)*100)/100; } }
+    if(Object.keys(c).length){ const nn = {}; Object.keys(notes).forEach(g=>{ if(!ll[g]) return; Object.keys(notes[g]).forEach(lb=>{ if(ll[g][lb] !== undefined) (nn[g] = nn[g] || {})[lb] = notes[g][lb]; }); }); out[k] = { c, l: ll }; if(kg > 0){ out[k].kg = Math.round(kg*1000)/1000; if(pk > 0) out[k].pk = Math.round(pk*10000)/10000; if(pkn.length) out[k].pkn = pkn; } if(Object.keys(nn).length) out[k].n = nn; if(ca !== null && ach !== null){ out[k].ca = Math.round(ca*100)/100; out[k].b = Math.round((ca - ach)*100)/100; } }
   });
   return out;
 }
@@ -2250,19 +2250,29 @@ function renderFrais(){
 // ---------- FINANCE > MARGE NETTE (marge brute − frais, comme la ligne « MARGE NETTE » du tableau « Frais du mois ») ----------
 let mnView = { exoStart:null, cmp:"" };
 function mnVal(k){ const m = frLookup(k); if(!m || typeof m.b !== "number") return null; return { b: m.b, f: frTot(m), n: m.b - frTot(m) }; }
-// Ligne « Suivi kilométrique » du tableau « Frais du mois » : affichée pour info, hors frais et hors marge nette.
+// Section « SUIVI KILOMÉTRIQUE » du tableau « Frais du mois » : poids et prix au kilo, pour info (hors total des frais).
 function frKmHtml(sts){
   const n = new Date(), nowKey = n.getFullYear() + "-" + String(n.getMonth()+1).padStart(2,"0"), lab = y => String(y+1);
-  const td = "padding:3px 3px;border-top:1px solid var(--border);text-align:right", f = x => x === null ? "—" : Math.round(x).toLocaleString("fr-FR") + " km";
-  const val = (st,i) => { const k = (st + (i >= 4 ? 1 : 0)) + "-" + String((8+i)%12+1).padStart(2,"0"), m = k > nowKey ? null : frLookup(k); return m && typeof m.km === "number" ? m.km : null; };
-  let rows = ""; const tot = sts.map(()=>null);
-  for(let i=0;i<12;i++){ const vs = sts.map(st=>val(st,i)); if(vs.every(v=>v===null)) continue;
-    vs.forEach((v,j)=>{ if(v !== null) tot[j] = (tot[j]||0) + v; });
-    const cur = (8+i)%12 === n.getMonth() && vs[0] !== null && sts[0] + (i >= 4 ? 1 : 0) === n.getFullYear();
-    rows += `<tr><td style="${td};text-align:left">${MOIS_COURTS[(8+i)%12].replace(".","")}${cur?" *":""}</td>` + vs.map(v=>`<td style="${td}">${f(v)}</td>`).join("") + `</tr>`; }
-  const t = `<h3 style="margin:14px 0 4px">Suivi kilométrique <span class="sub" style="font-weight:400">(pour info, hors frais)</span></h3>`;
-  if(!rows) return t + `<div class="sub">Pas encore de kilomètres : réimporte ton tableau « Frais du mois » en bas de la page.</div>`;
-  return t + `<table style="width:100%;border-collapse:collapse;font-size:.8rem"><tr style="color:var(--muted)"><th></th>${sts.map(y=>`<th style="text-align:right;padding:3px 3px">${lab(y)}</th>`).join("")}</tr>${rows}<tr><td style="${td};text-align:left;font-weight:700">Total</td>${tot.map(v=>`<td style="${td};font-weight:700">${f(v)}</td>`).join("")}</tr></table>`;
+  const td = "padding:3px 3px;border-top:1px solid var(--border);text-align:right", b = "font-weight:700";
+  const kgF = x => x === null ? "—" : Math.round(x).toLocaleString("fr-FR") + " kg";
+  const pkF = x => x === null ? "—" : x.toLocaleString("fr-FR",{minimumFractionDigits:2,maximumFractionDigits:2}) + " €";
+  const key = (st,i) => (st + (i >= 4 ? 1 : 0)) + "-" + String((8+i)%12+1).padStart(2,"0");
+  const get = (st,i) => { const k = key(st,i), m = k > nowKey ? null : frLookup(k); return m && m.kg > 0 ? m : null; };
+  const t = `<h3 style="margin:16px 0 4px">Suivi kilométrique</h3>`;
+  const data = sts.map(st=>[...Array(12).keys()].map(i=>get(st,i)));
+  if(!data.some(a=>a.some(Boolean))) return t + `<div class="sub">Pas encore de poids ni de prix au kilo : réimporte ton tableau « Frais du mois » en bas de la page.</div>`;
+  const table = (title, val, fmt, last, lastName) => {
+    let rows = "";
+    for(let i=0;i<12;i++){ if(!data.some(a=>a[i])) continue;
+      rows += `<tr><td style="${td};text-align:left">${MOIS_COURTS[(8+i)%12].replace(".","")}</td>` + data.map((a,j)=>`<td style="${td}">${fmt(a[i] ? val(a[i]) : null)}${a[i] && key(sts[j],i) === nowKey ? " *" : ""}</td>`).join("") + `</tr>`; }
+    return `<div style="margin-top:8px"><strong style="font-size:.85rem">${title}</strong></div><table style="width:100%;border-collapse:collapse;font-size:.8rem"><tr style="color:var(--muted)"><th></th>${sts.map(y=>`<th style="text-align:right;padding:3px 3px">${lab(y)}</th>`).join("")}</tr>${rows}<tr><td style="${td};text-align:left;${b}">${lastName}</td>${data.map(a=>`<td style="${td};${b}">${fmt(last(a.filter(Boolean)))}</td>`).join("")}</tr></table>`;
+  };
+  const sumKg = ms => ms.length ? ms.reduce((x,m)=>x+m.kg,0) : null;
+  // Moyenne pondérée : total transport ÷ total poids des mois remplis.
+  const avg = ms => { const q = ms.filter(m=>m.pk > 0); return q.length ? q.reduce((x,m)=>x+m.pk*m.kg,0) / q.reduce((x,m)=>x+m.kg,0) : null; };
+  let notes = ""; data.forEach((a,j)=>a.forEach((m,i)=>{ if(m && m.pkn) notes += `<div class="sub" style="font-size:.74rem;margin-top:3px">💬 ${MOIS_COURTS[(8+i)%12].replace(".","")} ${key(sts[j],i).slice(0,4)} : ${m.pkn.map(esc).join(" · ")}</div>`; }));
+  return t + table("Prix au kilo (transport ÷ poids)", m=>m.pk || null, pkF, avg, "Moyenne") + notes + table("Total poids marchandises", m=>m.kg, kgF, sumKg, "Total") +
+    (data.some((a,j)=>a.some((m,i)=>m && key(sts[j],i) === nowKey)) ? `<div class="sub" style="margin-top:4px;font-size:.82rem">* Mois en cours, pas terminé.</div>` : "");
 }
 function mnHtml(){
   const n = new Date(), nowKey = n.getFullYear() + "-" + String(n.getMonth()+1).padStart(2,"0");
@@ -2341,7 +2351,7 @@ function renderMnette(){
       state.histFrais = Object.assign({}, old, got);
       scheduleAutoPush(); renderFrais(); renderMnette();
       const lbl = k => MOIS_COURTS[parseInt(k.slice(5),10)-1] + " " + k.slice(0,4);
-      res.innerHTML = `✅ <strong>${ks.length}</strong> mois lus (${lbl(ks[0])} → ${lbl(ks[ks.length-1])}), dont <strong>${changed}</strong> nouveau(x) ou modifié(s). Suivi kilométrique trouvé sur <strong>${ks.filter(k=>typeof got[k].km === "number").length}</strong> mois. Le mois en cours est marqué « * » tant qu'il n'est pas fini.`;
+      res.innerHTML = `✅ <strong>${ks.length}</strong> mois lus (${lbl(ks[0])} → ${lbl(ks[ks.length-1])}), dont <strong>${changed}</strong> nouveau(x) ou modifié(s). Poids et prix au kilo trouvés sur <strong>${ks.filter(k=>got[k].kg > 0).length}</strong> mois. Le mois en cours est marqué « * » tant qu'il n'est pas fini.`;
     }catch(err){ res.innerHTML = `<span style="color:var(--danger)">Lecture impossible : ${esc(err && err.message ? err.message : err)}</span>`; }
     inp.value = "";
   });
