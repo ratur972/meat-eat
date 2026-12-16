@@ -2216,7 +2216,9 @@ function frHtml(){
   let det = "";
   if(F.length){
     det += `<h3 style="margin:16px 0 6px">Détail par catégorie <span class="sub" style="font-weight:400">(${F.length} mois terminé${F.length>1?"s":""} comparables)</span></h3>`;
+    const kmCard = cat === "all" ? frKmCard(sy, cy, F.map(i=>[A[i].k, B[i].k])) : "";
     cats.forEach(([cid, cname])=>{
+      if(cid === "divers") det += kmCard; // juste après Véhicules
       let cu = 0, pv = 0; const L = {};
       F.forEach(i=>{
         [[A[i].k,"cu"],[B[i].k,"pv"]].forEach(([k,w])=>{
@@ -2239,7 +2241,7 @@ function frHtml(){
   }
   return head + `<div class="sub" style="margin-bottom:4px">${catName} · exercice ${lab(sy)} (1er sept. → 31 août) — <span style="color:#fff">■</span> ${lab(sy)} · <span style="color:#6b6f77">■</span> ${lab(cy)}</div>` + mcSvg(series) +
     `<table style="width:100%;border-collapse:collapse;font-size:.82rem;margin-top:8px"><tr style="color:var(--muted)"><th style="text-align:left;padding:3px 4px"></th><th style="text-align:right;padding:3px 4px">${lab(sy)}</th><th style="text-align:right;padding:3px 4px">${lab(cy)}</th><th style="text-align:right;padding:3px 4px">Écart</th></tr>${rows}</table>` +
-    sum + (series.some(p=>p.partial && p.cur!==null) ? `<div class="sub" style="margin-top:6px;font-size:.82rem">* Mois en cours, pas terminé : il n'entre pas dans l'écart.</div>` : "") + frKmHtml([sy, cy]) + det + noteTxt;
+    sum + (series.some(p=>p.partial && p.cur!==null) ? `<div class="sub" style="margin-top:6px;font-size:.82rem">* Mois en cours, pas terminé : il n'entre pas dans l'écart.</div>` : "") + det + noteTxt;
 }
 function renderFrais(){
   const el = document.getElementById("fraisContent"); if(!el) return;
@@ -2252,14 +2254,14 @@ function renderFrais(){
 let mnView = { exoStart:null, cmp:"" };
 function mnVal(k){ const m = frLookup(k); if(!m || typeof m.b !== "number") return null; return { b: m.b, f: frTot(m), n: m.b - frTot(m) }; }
 // Section « SUIVI KILOMÉTRIQUE » du tableau « Frais du mois » : poids et prix au kilo, pour info (hors total des frais).
-function frKmHtml(sts){
+function frKmHtml(sts, noTitle){
   const n = new Date(), nowKey = n.getFullYear() + "-" + String(n.getMonth()+1).padStart(2,"0"), lab = y => String(y+1);
   const td = "padding:3px 3px;border-top:1px solid var(--border);text-align:right", b = "font-weight:700";
   const kgF = x => x === null ? "—" : Math.round(x).toLocaleString("fr-FR") + " kg";
   const pkF = x => x === null ? "—" : x.toLocaleString("fr-FR",{minimumFractionDigits:2,maximumFractionDigits:2}) + " €";
   const key = (st,i) => (st + (i >= 4 ? 1 : 0)) + "-" + String((8+i)%12+1).padStart(2,"0");
   const get = (st,i) => { const k = key(st,i), m = k > nowKey ? null : frLookup(k); return m && m.kg > 0 ? m : null; };
-  const t = `<h3 style="margin:16px 0 4px">Frais kilométriques</h3>`;
+  const t = noTitle ? "" : `<h3 style="margin:16px 0 4px">Frais kilométriques</h3>`;
   const data = sts.map(st=>[...Array(12).keys()].map(i=>get(st,i)));
   if(!data.some(a=>a.some(Boolean))) return t + `<div class="sub">Pas encore de poids ni de prix au kilo : réimporte ton tableau « Frais du mois » en bas de la page.</div>`;
   const table = (title, val, fmt, last, lastName) => {
@@ -2274,6 +2276,17 @@ function frKmHtml(sts){
   let notes = ""; data.forEach((a,j)=>a.forEach((m,i)=>{ if(m && m.pkn) notes += `<div class="sub" style="font-size:.74rem;margin-top:3px">💬 ${MOIS_COURTS[(8+i)%12].replace(".","")} ${key(sts[j],i).slice(0,4)} : ${m.pkn.map(esc).join(" · ")}</div>`; }));
   return t + table("Prix au kilo (transport ÷ poids)", m=>m.pk || null, pkF, avg, "Moyenne") + notes + table("Total poids marchandises", m=>m.kg, kgF, sumKg, "Total") +
     (data.some((a,j)=>a.some((m,i)=>m && key(sts[j],i) === nowKey)) ? `<div class="sub" style="margin-top:4px;font-size:.82rem">* Mois en cours, pas terminé.</div>` : "");
+}
+// Case « Frais kilométriques » de la liste « Détail par catégorie » : prix au kilo moyen des mois comparables, détail au clic.
+function frKmCard(sy, cy, pairs){
+  const P = pairs.map(([a,b])=>[frLookup(a), frLookup(b)]).filter(([a,b])=>a && b && a.pk > 0 && b.pk > 0);
+  const avg = j => P.reduce((x,m)=>x+m[j].pk*m[j].kg,0) / P.reduce((x,m)=>x+m[j].kg,0);
+  const f = x => x.toLocaleString("fr-FR",{minimumFractionDigits:2,maximumFractionDigits:2}) + " €/kg";
+  let right = `<span style="color:var(--muted)">à importer</span>`;
+  if(P.length){ const a = Math.round(avg(0)*100)/100, b = Math.round(avg(1)*100)/100, d = Math.round((a-b)*100)/100;
+    right = `<span>${f(a)} <span style="color:var(--muted)">vs ${f(b)}</span> <span style="color:${frEcartCol(d)}">${d>=0?"+":"−"}${f(Math.abs(d))}</span></span>`; }
+  else if([sy,cy].some(st=>[...Array(12).keys()].some(i=>{ const m = frLookup((st+(i>=4?1:0)) + "-" + String((8+i)%12+1).padStart(2,"0")); return m && m.pk > 0; }))) right = `<span style="color:var(--muted)">voir le détail</span>`;
+  return `<details class="card" style="margin-bottom:6px"><summary style="display:flex;justify-content:space-between;gap:8px"><strong>Frais kilométriques</strong>${right}</summary><div style="margin-top:6px"><div class="sub" style="font-size:.8rem">Prix au kilo = frais de transport ÷ poids. Pour info : déjà compris dans route, carburant et véhicules.</div>${frKmHtml([sy, cy], true)}</div></details>`;
 }
 function mnHtml(){
   const n = new Date(), nowKey = n.getFullYear() + "-" + String(n.getMonth()+1).padStart(2,"0");
