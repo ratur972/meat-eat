@@ -5365,11 +5365,22 @@ function cmdSendHref(g){
   return "https://wa.me/" + cmdTelIntl(c.tel) + "?text=" + txt;
 }
 // Aperçu du message avant envoi : on peut le relire et le modifier, puis l'envoyer ou le copier
+// Envoi groupé : le SMS au fournisseur part dans une conversation de groupe avec Pascal (si Arthur envoie) ou Arthur (si Pascal envoie).
+// Numéros saisis une fois dans « Fournisseurs et numéros » (synchronisés) ; « qui envoie » est réglé sur chaque téléphone.
+function cmdEquipe(){ if(!state.cmdEquipe || typeof state.cmdEquipe!=="object") state.cmdEquipe = { arthur:"", pascal:"" }; return state.cmdEquipe; }
+function cmdMoi(){ try{ return localStorage.getItem("meatEatCmdMoi") || ""; }catch(e){ return cmdView.moi || ""; } }
+function cmdSetMoi(v){ cmdView.moi = v; try{ localStorage.setItem("meatEatCmdMoi", v); }catch(e){} }
+function cmdCopie(){ const m = cmdMoi(), e = cmdEquipe(); if(m==="arthur") return { nom:"Pascal", tel:e.pascal||"" }; if(m==="pascal") return { nom:"Arthur", tel:e.arthur||"" }; return null; }
 function cmdHrefFor(fid, texte, deux){
   const c0 = cmdContact(fid);
   const c = deux ? { tel:c0.tel2||"", canal:c0.canal } : c0; if(!c.tel) return "#";
   const txt = encodeURIComponent(texte);
-  if(c.canal!=="whatsapp"){ const ios = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent); return "sms:" + String(c.tel).replace(/[^0-9+]/g,"") + (ios ? "&" : "?") + "body=" + txt; }
+  if(c.canal!=="whatsapp"){
+    const ios = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
+    const cp = cmdCopie(); const nums = [c.tel, cp && cp.tel].filter(Boolean).map(x=>String(x).replace(/[^0-9+]/g,"")).filter((x,i,a)=>x && a.indexOf(x)===i);
+    if(nums.length > 1) return ios ? "sms:/open?addresses=" + nums.join(",") + "&body=" + txt : "sms:" + nums.join(",") + "?body=" + txt;
+    return "sms:" + nums[0] + (ios ? "&" : "?") + "body=" + txt;
+  }
   return "https://wa.me/" + cmdTelIntl(c.tel) + "?text=" + txt;
 }
 function cmdPreviewHtml(g){
@@ -5378,6 +5389,7 @@ function cmdPreviewHtml(g){
   const btn = (deux, nom) => `<a class="btn btn-sm btn-accent btn-block cmd-send" data-deux="${deux?1:""}" href="${cmdH(cmdHrefFor(fk, txt, deux))}" target="_blank" rel="noopener" data-action="cmdSend" data-fk="${fk}">${via} à ${cmdH(nom)}</a>`;
   return `<div class="cmd-preview">
     <label>Message pour ${cmdH(cmdNoms(fk))} (vous pouvez le modifier)</label>
+    ${cmdGroupeHtml(c)}
     <textarea id="cmdPrevTxt" rows="${Math.min(18, txt.split("\n").length + 1)}" style="width:100%">${cmdH(txt)}</textarea>
     ${btn(false, f.contact)}
     ${n2 ? btn(true, n2) : ""}
@@ -5385,9 +5397,19 @@ function cmdPreviewHtml(g){
     <button class="btn btn-sm btn-ghost btn-block" data-action="cmdPreviewClose">Fermer</button>
   </div>`;
 }
+function cmdGroupeHtml(c){
+  if(c.canal==="whatsapp") return `<div class="sub" style="margin-bottom:4px">WhatsApp : le lien ne peut pas créer de groupe, le message part au fournisseur seul.</div>`;
+  const m = cmdMoi(), cp = cmdCopie();
+  if(!m) return `<div class="sub" style="margin-bottom:4px">👥 Qui envoie depuis ce téléphone ? (pour mettre l'autre dans la conversation)</div><div class="row" style="margin-bottom:6px"><div><button class="btn btn-sm btn-block" data-action="cmdMoi" data-moi="arthur">Arthur</button></div><div><button class="btn btn-sm btn-block" data-action="cmdMoi" data-moi="pascal">Pascal</button></div></div>`;
+  if(!cp.tel) return `<div class="sub" style="margin-bottom:4px">👥 Ajoute le numéro de ${cp.nom} dans « 📞 Fournisseurs et numéros » pour qu'il soit dans la conversation. <button class="btn btn-sm btn-ghost" data-action="cmdMoi" data-moi="">Changer qui envoie</button></div>`;
+  return `<div class="sub" style="margin-bottom:4px">👥 SMS de groupe avec ${cmdH(cp.nom)} (${cmdH(cp.tel)}) <button class="btn btn-sm btn-ghost" data-action="cmdMoi" data-moi="">Changer</button></div>`;
+}
 function cmdContactsHtml(){
   const open = cmdView.contactsOpen; const T = cmdTournee();
   return `<div class="card cmd-card cmd-fcard"><button class="cmd-fhead" data-action="cmdContactsToggle"><span class="cmd-chev">${open?"▾":"▸"}</span><strong>📞 Fournisseurs et numéros</strong><span class="sub">${T.filter(f=>cmdAdresse(cmdContact(f.id))).length}/${T.length} renseignés</span></button>
+    ${open ? `<div class="cmd-rec" data-equipe="1"><div class="cmd-rl"><strong>👥 Équipe (SMS de groupe avec les fournisseurs)</strong></div>
+      <div class="row"><div><label>Arthur</label><input type="tel" inputmode="tel" placeholder="06…" value="${cmdH(cmdEquipe().arthur||"")}" data-eq="arthur"></div><div><label>Pascal</label><input type="tel" inputmode="tel" placeholder="06…" value="${cmdH(cmdEquipe().pascal||"")}" data-eq="pascal"></div></div>
+      <div class="sub">Sur ce téléphone, c'est : <strong>${cmdMoi()==="arthur" ? "Arthur" : cmdMoi()==="pascal" ? "Pascal" : "pas encore choisi"}</strong> · <button class="btn btn-sm btn-ghost" data-action="cmdMoi" data-moi="arthur">Arthur</button> <button class="btn btn-sm btn-ghost" data-action="cmdMoi" data-moi="pascal">Pascal</button></div></div>` : ""}
     ${open ? T.map(f=>{ const c = cmdContact(f.id); const extra = cmdExtras().some(x=>x.id===f.id); return `<div class="cmd-rec" data-contact="${f.id}"><div class="cmd-rl"><strong>${cmdH(cmdFournName(f.id))}</strong>${extra ? `<button class="cmd-x" data-action="cmdFournDel" data-fid="${f.id}" title="Supprimer ce fournisseur">✕</button>` : ""}</div>
       <div class="row"><div><input type="tel" inputmode="tel" placeholder="06 12 34 56 78" value="${cmdH(c.tel)}" data-cf="tel"></div>
       <div style="max-width:150px"><select data-cf="canal"><option value="sms" ${c.canal!=="whatsapp"?"selected":""}>SMS</option><option value="whatsapp" ${c.canal==="whatsapp"?"selected":""}>WhatsApp</option></select></div></div>
@@ -5509,6 +5531,7 @@ function initCommandes(){
     else if(a==="cmdDeleteCmd"){ if(!confirm("Supprimer toute la commande de ce client pour cette livraison ?")) return; state.commandes = state.commandes.filter(c=>c.id!==cmdId); }
     else if(a==="cmdNouveauFourn"){ cmdView.contactsOpen = true; renderCommandes(); const s = document.getElementById("cmdNfSoc"); if(s){ s.scrollIntoView({block:"center"}); s.focus(); } return; }
     else if(a==="cmdClearDate"){ const n = cmdOfDate().length; if(!confirm(`Effacer les ${n} commande${n>1?"s":""} du ${cmdDateLongue(cmdView.date)} ? (Les tarifs enregistrés ne sont pas touchés.)`)) return; state.commandes = state.commandes.filter(c=>c.date!==cmdView.date); }
+    else if(a==="cmdMoi"){ cmdSetMoi(t.dataset.moi || ""); return renderCommandes(); }
     else if(a==="cmdImpToggle"){ cmdView.importOpen = !cmdView.importOpen; return renderCommandes(); }
     else if(a==="cmdImpGo"){ return cmdImporter(); }
     else if(a==="cmdToggleC"){ const id = t.dataset.cmdId; if(cmdView.openC.has(id)) cmdView.openC.delete(id); else cmdView.openC.add(id); return renderCommandes(); }
@@ -5565,6 +5588,7 @@ function initCommandes(){
     const t = e.target;
     if(t.id==="cmdDate"){ cmdView.date = t.value || cmdTomorrow(); return renderCommandes(); }
     if(t.id==="cmdDefClient"){ cmdView.defaultClient = t.value; return; }
+    if(t.dataset.eq){ cmdEquipe()[t.dataset.eq] = t.value.trim(); scheduleAutoPush(); return renderCommandes(); }
     if(t.closest("[data-addform]")) return;
     const ct = t.closest("[data-contact]");
     if(ct){ if(!state.cmdContacts || typeof state.cmdContacts!=="object") state.cmdContacts = {}; const c = Object.assign({}, cmdContact(ct.dataset.contact)); c.mailMig2 = 1; c[t.dataset.cf] = t.value.trim(); state.cmdContacts[ct.dataset.contact] = c; scheduleAutoPush(); return renderCommandes(); }
