@@ -3366,7 +3366,7 @@ document.getElementById("addProductBtn").addEventListener("click", ()=> addProdu
       const h = cand[0].hist && cand[0].hist[twk]; if(!h) return "";
       const pc = h.pvcC && h.pvcC[c.id];
       const v = numOf(pc) > 0 ? numOf(pc) : (numOf(h.pvc) > 0 ? numOf(h.pvc) : 0);
-      return v > 0 ? String(v) : "";
+      return v > 0 ? v.toFixed(2).replace(".", ",") : ""; // toujours 2 chiffres après la virgule (57,00 et non 57)
     };
     list.forEach(it=>{
       const c = findClient(it.client);
@@ -5108,7 +5108,8 @@ function cmdTrouveFourn(txt){
 function cmdPfcIds(){ return state.clients.filter(c=>/\bpfc\b/.test(cmdNorm(c.nom))).map(c=>c.id); }
 function cmdEnregistrePrix(grilleId, clientId, prix, date){
   const it = ensureGrille().items.find(x=>x.id===grilleId); if(!it || !clientId) return false;
-  const v = String(prix).replace(".",",").trim(); if(!(numOf(v) > 0)) return false;
+  const n0 = numOf(String(prix).trim()); if(!(n0 > 0)) return false;
+  const v = n0.toFixed(2).replace(".",","); // toujours 2 chiffres après la virgule : 57,00
   const inf = isoWeekInfo(date || todayStr()); const wk = inf.year + "-S" + String(inf.week).padStart(2,"0");
   if(!it.hist) it.hist = {};
   if(!it.hist[wk]){ const k = Object.keys(it.hist).filter(x=>x < wk).sort().pop(); const b = k ? it.hist[k] : { prix: it.prix||{}, pvc: it.pvc||"", pvcC:{} }; it.hist[wk] = { prix: Object.assign({}, b.prix||{}), pvc: b.pvc||"", pvcC: Object.assign({}, b.pvcC||{}) }; }
@@ -5156,7 +5157,7 @@ function cmdImporter(){
       const v = cmdVocab().find(p=>cmdNorm(p.nom)===cmdNorm(produit));
       let famille = v ? v.famille : "", grilleId = v ? (v.grilleId||null) : null;
       if(!v || !grilleId){ const r = cmdAnalyse("1 " + produit, { clients:[], fournisseurs:[], produits:cmdVocab() }); const l0 = r[0] && r[0].lignes[0]; if(l0){ famille = famille || l0.famille; grilleId = l0.grilleId || grilleId; } }
-      const prix = li.prix==null ? "" : String(li.prix).replace(/[€\s]/g,"").replace(".",",");
+      const prix = (()=>{ const n = li.prix==null ? 0 : numOf(String(li.prix).replace(/[€\s]/g,"")); return n > 0 ? n.toFixed(2).replace(".",",") : ""; })(); // 57 → 57,00
       const l = { id:"l"+Date.now().toString(36)+Math.random().toString(36).slice(2,6), prix, qty, unite: unite || (qty ? "pièce" : ""), produit, famille, grilleId, fournisseurId:null, fournisseurDit:false, aVerifier: !!li.aVerifier || !qty, entendu: li.note ? String(li.note) : "photo" };
       const fid = li.fournisseur ? cmdTrouveFourn(li.fournisseur) : null;
       if(fid){ l.fournisseurId = fid; l.fournisseurDit = true; }
@@ -5589,7 +5590,7 @@ function initCommandes(){
       const f = t.dataset.f;
       if(f==="prix"){
         // correction du prix (mal lu sur la photo, ou prix changé) : on met aussi à jour les Tarifs de la semaine
-        l.prix = t.value.trim().replace(".",",");
+        { const n = numOf(t.value.trim()); l.prix = n > 0 ? n.toFixed(2).replace(".",",") : ""; t.value = l.prix; }
         if(l.prix && l.grilleId && cmd.clientId) cmdEnregistrePrix(l.grilleId, cmd.clientId, l.prix, cmd.date);
         scheduleAutoPush(); return;
       }
