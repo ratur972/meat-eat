@@ -5019,6 +5019,11 @@ function cmdOfDate(){ return ensureCommandes().filter(c=>c.date===cmdView.date);
 function cmdAnalyseEtAjoute(){
   const ta = document.getElementById("cmdTexte"); const texte = (ta.value||"").trim();
   if(!texte){ cmdView.msg = "Dictez ou écrivez d'abord une commande."; renderCommandes(); return; }
+  if(cmdRessembleJson(texte)){ // un bon de commande collé ici par erreur : on l'importe au lieu de le « dicter »
+    cmdView.importOpen = true; renderCommandes();
+    const it = document.getElementById("cmdImpTxt"); if(it){ it.value = texte; ta.value = ""; return cmdImporter(); }
+    cmdView.msg = "Ce texte est un bon de commande : colle-le dans « 📷 Bon de commande »."; return renderCommandes();
+  }
   const res = cmdAnalyse(texte, {
     clients: state.clients.filter(c=>(c.nom||"").trim()).map(c=>({id:c.id, nom:c.nom})),
     fournisseurs: cmdFournVocab(),
@@ -5113,11 +5118,20 @@ function cmdEnregistrePrix(grilleId, clientId, prix, date){
   if(typeof grilleWeekKey==="function" && grilleWeekKey()===wk){ if(!it.pvcClient) it.pvcClient = {}; ids.forEach(id=>{ it.pvcClient[id] = v; }); }
   return true;
 }
+// Texte d'import : guillemets « intelligents » de l'iPhone, espaces insécables, ``` autour, texte avant/après le bloc
+function cmdRessembleJson(t){ return /[{\[]/.test(t) && /"?(qty|lignes|commandes|produit)"?\s*:/.test(t.replace(/[\u201C\u201D\u201E\u00AB\u00BB]/g,'"')); }
+function cmdParseJson(brut){
+  let t = String(brut||"").replace(/[\u201C\u201D\u201E\u2033]/g,'"').replace(/[\u2018\u2019\u2032]/g,"'").replace(/[\u00A0\u202F\u2007]/g," ").replace(/```(?:json)?/g,"");
+  const a = t.indexOf("{"), b = t.lastIndexOf("}");
+  const tries = [t.trim()]; if(a>=0 && b>a) tries.push(t.slice(a, b+1));
+  for(const s of tries){ try{ const d = JSON.parse(s); if(d && typeof d==="object") return d; }catch(e){} try{ const d = JSON.parse(s.replace(/,\s*([}\]])/g,"$1")); if(d && typeof d==="object") return d; }catch(e){} }
+  return null;
+}
 function cmdImporter(){
   const ta = document.getElementById("cmdImpTxt"); const msg = document.getElementById("cmdImpMsg");
   const brut = (ta.value||"").trim(); if(!brut){ msg.textContent = "Colle d'abord le texte reçu."; return; }
-  let data = null;
-  try{ data = JSON.parse(brut.replace(/^```(?:json)?\s*|\s*```$/g,"")); }catch(e){ data = null; }
+  const data = cmdParseJson(brut);
+  if(!data && cmdRessembleJson(brut)){ msg.textContent = "⚠️ Le texte collé est incomplet ou abîmé (copie coupée ?). Recopie le bloc en entier, du premier { au dernier }, puis réessaie. Rien n'a été ajouté."; return; }
   if(!data){ // texte simple : on le traite comme une dictée
     document.getElementById("cmdTexte").value = brut; cmdView.importOpen = false; return cmdAnalyseEtAjoute();
   }
@@ -5456,7 +5470,7 @@ function renderCommandes(){
       <button class="btn ${cmdView.part==="fourn"?"btn-accent":"btn-ghost"}" data-part="fourn">🚚 Par fournisseur${nSans?` <span class="cmd-n">⚠️ ${nSans}</span>`:""}</button>
     </div>
     ${nWarn && cmdView.part==="clients" ? `<div class="cmd-msg">⚠️ ${nWarn} point${nWarn>1?"s":""} à vérifier (surlignés en jaune).</div>` : ""}
-    <div id="cmdPart">${cmdView.part==="clients" ? cmdClientsHtml() : cmdFournHtml()}</div>
+    <div id="cmdPart">${cmdView.part==="clients" ? cmdClientsHtml() + (cmdOfDate().length ? `<button class="btn btn-sm btn-ghost btn-block" data-action="cmdClearDate" style="margin-top:10px">🗑️ Effacer toutes les commandes du ${cmdH(cmdDateLongue(cmdView.date))}</button>` : "") : cmdFournHtml()}</div>
     <datalist id="cmdVocabList">${cmdVocab().map(p=>`<option value="${cmdH(p.nom)}">`).join("")}</datalist>
     <div class="sub" style="margin:10px 0 0">Livraison du ${formatDateFr(cmdView.date)} : ${all.length} client${all.length>1?"s":""}, ${nLignes} ligne${nLignes>1?"s":""} en tout.</div>`;
   cmdRenderMsg(); cmdRenderMicBtn();
@@ -5488,6 +5502,7 @@ function initCommandes(){
     else if(a==="cmdAddLine"){ const cmd = ensureCommandes().find(c=>c.id===cmdId); cmd.lignes.push({ id:"l"+Date.now().toString(36), qty:"", unite:"", produit:"", famille:"", grilleId:null, fournisseurId:null, aVerifier:false, entendu:"" }); }
     else if(a==="cmdDeleteCmd"){ if(!confirm("Supprimer toute la commande de ce client pour cette livraison ?")) return; state.commandes = state.commandes.filter(c=>c.id!==cmdId); }
     else if(a==="cmdNouveauFourn"){ cmdView.contactsOpen = true; renderCommandes(); const s = document.getElementById("cmdNfSoc"); if(s){ s.scrollIntoView({block:"center"}); s.focus(); } return; }
+    else if(a==="cmdClearDate"){ const n = cmdOfDate().length; if(!confirm(`Effacer les ${n} commande${n>1?"s":""} du ${cmdDateLongue(cmdView.date)} ? (Les tarifs enregistrés ne sont pas touchés.)`)) return; state.commandes = state.commandes.filter(c=>c.date!==cmdView.date); }
     else if(a==="cmdImpToggle"){ cmdView.importOpen = !cmdView.importOpen; return renderCommandes(); }
     else if(a==="cmdImpGo"){ return cmdImporter(); }
     else if(a==="cmdToggleC"){ const id = t.dataset.cmdId; if(cmdView.openC.has(id)) cmdView.openC.delete(id); else cmdView.openC.add(id); return renderCommandes(); }
