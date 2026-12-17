@@ -5373,8 +5373,20 @@ function cmdSendHref(g){
 // Envoi groupé : le SMS au fournisseur part dans une conversation de groupe avec Pascal (si Arthur envoie) ou Arthur (si Pascal envoie).
 // Numéros saisis une fois dans « Fournisseurs et numéros » (synchronisés) ; « qui envoie » est réglé sur chaque téléphone.
 function cmdEquipe(){ if(!state.cmdEquipe || typeof state.cmdEquipe!=="object") state.cmdEquipe = { arthur:"", pascal:"" }; return state.cmdEquipe; }
-function cmdMoi(){ try{ return localStorage.getItem("meatEatCmdMoi") || ""; }catch(e){ return cmdView.moi || ""; } }
-function cmdSetMoi(v){ cmdView.moi = v; try{ localStorage.setItem("meatEatCmdMoi", v); }catch(e){} }
+// « Qui envoie » est gardé sur ce téléphone (choisi une seule fois) : mémoire de l'appli + réglage de synchro + reste de la session
+function cmdMoi(){
+  let v = "";
+  try{ v = localStorage.getItem("meatEatCmdMoi") || ""; }catch(e){}
+  if(!v){ try{ const cfg = JSON.parse(localStorage.getItem("meatEatSyncConfig") || "null"); if(cfg && cfg.moi) v = cfg.moi; }catch(e){} }
+  if(!v) v = cmdView.moi || "";
+  if(v && v!==cmdView.moi) cmdView.moi = v;
+  return v;
+}
+function cmdSetMoi(v){
+  cmdView.moi = v;
+  try{ localStorage.setItem("meatEatCmdMoi", v); }catch(e){}
+  try{ const cfg = JSON.parse(localStorage.getItem("meatEatSyncConfig") || "null"); if(cfg){ cfg.moi = v; localStorage.setItem("meatEatSyncConfig", JSON.stringify(cfg)); } }catch(e){}
+}
 function cmdCopie(){ const m = cmdMoi(), e = cmdEquipe(); if(m==="arthur") return { nom:"Pascal", tel:e.pascal||"" }; if(m==="pascal") return { nom:"Arthur", tel:e.arthur||"" }; return null; }
 function cmdHrefFor(fid, texte, deux){
   const c0 = cmdContact(fid);
@@ -5406,8 +5418,8 @@ function cmdGroupeHtml(c){
   if(c.canal==="whatsapp") return `<div class="sub" style="margin-bottom:4px">WhatsApp : le lien ne peut pas créer de groupe, le message part au fournisseur seul.</div>`;
   const m = cmdMoi(), cp = cmdCopie();
   if(!m) return `<div class="sub" style="margin-bottom:4px">👥 Qui envoie depuis ce téléphone ? (pour mettre l'autre dans la conversation)</div><div class="row" style="margin-bottom:6px"><div><button class="btn btn-sm btn-block" data-action="cmdMoi" data-moi="arthur">Arthur</button></div><div><button class="btn btn-sm btn-block" data-action="cmdMoi" data-moi="pascal">Pascal</button></div></div>`;
-  if(!cp.tel) return `<div class="sub" style="margin-bottom:4px">👥 Ajoute le numéro de ${cp.nom} dans « 📞 Fournisseurs et numéros » pour qu'il soit dans la conversation. <button class="btn btn-sm btn-ghost" data-action="cmdMoi" data-moi="">Changer qui envoie</button></div>`;
-  return `<div class="sub" style="margin-bottom:4px">👥 SMS de groupe avec ${cmdH(cp.nom)} (${cmdH(cp.tel)}) <button class="btn btn-sm btn-ghost" data-action="cmdMoi" data-moi="">Changer</button></div>`;
+  if(!cp.tel) return `<div class="sub" style="margin-bottom:4px">👥 Ajoute le numéro de ${cp.nom} dans « 📞 Fournisseurs et numéros » pour qu'il soit dans la conversation.</div>`;
+  return `<div class="sub" style="margin-bottom:4px">👥 SMS de groupe avec ${cmdH(cp.nom)} (${cmdH(cp.tel)})</div>`;
 }
 function cmdContactsHtml(){
   const open = cmdView.contactsOpen; const T = cmdTournee();
