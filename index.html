@@ -4618,7 +4618,7 @@ function cmdTokens(t){
     .split(/\s+/).filter(Boolean);
 }
 // Mots significatifs d'un nom (produit, client, fournisseur)
-const CMD_SYNONYMES = [[/\btesticules?\b/g,"rognon blanc"],[/\bpanses?\b/g,"pansette"],[/\bcarcasses?\b(?! de (porc|cochon))/g,""],[/\b(becu|be cu|b c u|bcu) ?(h|ache|hache)\b|\bb c u h\b/g,"bcuh"],[/\bbecu\b|\bbe cu\b|\bb c u\b/g,"bcu"],[/\bfilets? mignons?\b/g,"filet mignon"],[/\bsans poitrines?\b/g,"s/p"],[/\bfamilles? h?all?al\b|\bfamily h?all?al\b/g,"familihalal"],[/\bf ?m ?p\b|\bf m p\b|\beffe? ?(em|aime) ?pe\b/g,"filet mignon de porc"],[/\bzou ?zou\b|\bzu zu\b|\bzouzous?\b/g,"zuzu"],[/\br m p\b|\bher? m p\b/g,"rmp"],[/\bb 2 m m?\b|\bb deux m m?\b|\bbe deux m\b/g,"b2m"],[/\bsans os\b/g,"s/os"],[/\bsans (?:peau|peaux|pots?|po|paux)\b/g,"s/px"],[/\bcrop\b/g,"crops"],[/\bavec os\b/g,"a/os"]];
+const CMD_SYNONYMES = [[/\b(cuissots?|cuisseaux?)( de veau)?\b/g,"cuisseau de veau"],[/\btesticules?\b/g,"rognon blanc"],[/\bpanses?\b/g,"pansette"],[/\bcarcasses?\b(?! de (porc|cochon))/g,""],[/\b(becu|be cu|b c u|bcu) ?(h|ache|hache)\b|\bb c u h\b/g,"bcuh"],[/\bbecu\b|\bbe cu\b|\bb c u\b/g,"bcu"],[/\bfilets? mignons?\b/g,"filet mignon"],[/\bsans poitrines?\b/g,"s/p"],[/\bfamilles? h?all?al\b|\bfamily h?all?al\b/g,"familihalal"],[/\bf ?m ?p\b|\bf m p\b|\beffe? ?(em|aime) ?pe\b/g,"filet mignon de porc"],[/\bzou ?zou\b|\bzu zu\b|\bzouzous?\b/g,"zuzu"],[/\br m p\b|\bher? m p\b/g,"rmp"],[/\bb 2 m m?\b|\bb deux m m?\b|\bbe deux m\b/g,"b2m"],[/\bsans os\b/g,"s/os"],[/\bsans (?:peau|peaux|pots?|po|paux)\b/g,"s/px"],[/\bcrop\b/g,"crops"],[/\bavec os\b/g,"a/os"]];
 // Erreurs fréquentes de la dictée : « 2 foies de veau » → « 2x2 veau » / « 2 fois de veau » ; « pansette » → « panse 7 »
 const CMD_DICTEE = [
   [/(\d+(?:[.,]\d+)?)\s*x\s*(?:2|de|deux|d)\s+(veau|agneau|genisse|boeuf|volaille|porc|lapin|canard|poulet)/g, "$1 foie de $2"],
@@ -4926,7 +4926,7 @@ const CMD_TOURNEE_DEFAUT = [
   { id:"t_eurodis_p", societe:"Eurodis",  contact:"Pascal",   fournit:"Au cas où (aucun produit attribué d'office)" },
   { id:"t_taron_l",   societe:"Taron",    contact:"Louis",    contact2:"Alpha", fournit:"Volaille", cumul:true }, // message : tous les produits additionnés, pas par client
   { id:"t_taron_v",   societe:"Taron",    contact:"Valéry",   fournit:"Chevreau", cumul:true },
-  { id:"t_nadaud",    societe:"Nadaud",   contact:"Ibrahim",  fournit:"Abats (sauf ceux d'Eurodis), sous vide" }
+  { id:"t_nadaud",    societe:"Nadaud",   contact:"Ibrahim",  fournit:"Tous les abats (sauf fressures d'agneau), sous vide, pièces de vente (onglet, bavette, aloyau…)" }
 ];
 // Fournisseurs ajoutés à la main (Prise de commande → Par fournisseur → Fournisseurs et numéros), placés après un fournisseur choisi
 function cmdExtras(){ if(!Array.isArray(state.cmdFournExtra)) state.cmdFournExtra = []; return state.cmdFournExtra; }
@@ -4950,7 +4950,12 @@ function cmdRoute(l){
   // Depuis le 14/12 : les abats d'Eurodis (pieds de veau, têtes d'agneau rouges, langues de bœuf) se prennent chez Nadaud.
   if((/^pieds?\b/.test(pn) && (has("veau") || fam==="abats_veau")) || (/\bpieds? de veau\b/.test(txt) && !/\bsans pieds?\b/.test(txt))) return "t_nadaud";
   if(has("tete") && has("agneau") && has("rouge")) return "t_nadaud";
-  if(has("fressure")) return /\b(fr|france|francaise?s?)\b/.test(txt) ? "t_nadaud" : "t_vianov"; // fressure FR : seulement chez Nadaud
+  if(has("fressure")) return /\b(fr|france|francaise?s?)\b/.test(txt) ? "t_nadaud" : "t_vianov"; // fressure d'agneau : Vianov (fressure FR : Nadaud)
+  // Depuis le 17/12 : TOUS les abats chez Nadaud (sauf fressures d'agneau), y compris rognon rouge, pieds d'agneau, têtes, pansettes…
+  const volaille = fam==="volaille" || has("poulet") || has("volaille") || has("dinde") || has("canard") || has("pintade") || has("chapon") || has("caille");
+  if(!volaille && (fam.indexOf("abats")===0 || /\b(foies?|rognons?|langues?|coeurs?|cervelles?|tetes?|pieds?|pansettes?|tripes?|crepines?|ris|rates?|queues?|fraises?|amourettes?|gras double|joues?|museaux?|mous?|poumons?|testicules?|animelles?)\b/.test(txt))) return "t_nadaud";
+  // Pièces de vente / viande sous vide (onglet, bavette, aloyau…) : Nadaud ; Deplanche garde le bœuf en carcasse, BCU, BCUH
+  if(!volaille && !/\bbcuh?\b/.test(txt) && /\b(onglets?|bavettes?|aloyaux?|entrecotes?|faux filets?|filets?|rumstecks?|rumsteaks?|rumsteck|rtk|cotes? de boeuf|basses? cotes?|hampes?|tende|tendes de tranche|macreuses?|paleron|poires?|merlans?|araignees?|noix de veau|sous noix|quasi|carres?|souris|gigots?|epaules?|selles?|noisettes?|piece de vente|pieces de vente|pad|sous vide)\b/.test(txt) && (fam==="boeuf" || fam==="sous_vide" || has("boeuf") || /\b(onglet|bavette|aloyau|entrecote|faux filet|rumst|rtk|hampe|tende|macreuse|paleron|araignee|pad|basse cote|cote de boeuf)/.test(txt))) return "t_nadaud";
   if(has("langue") && has("boeuf")) return "t_nadaud";
   // sous vide : Nadaud (Ibrahim) par défaut ; Vianov (David) seulement quand c'est dit
   if(fam==="sous_vide" || /\bsous vide\b/.test(txt)) return "t_nadaud";
@@ -4962,8 +4967,8 @@ function cmdRoute(l){
   if(fam==="boeuf") return "t_deplanche";
   if(fam==="chevreau" || has("chevreau")) return "t_taron_v";
   if(fam==="chevre" || /\bchevres?\b/.test(txt)) return "t_eurodis_m";
-  if(fam==="volaille" || has("poulet") || has("volaille") || has("dinde") || has("canard") || has("pintade")) return "t_taron_l";
-  if(has("rognon rouge")) return "t_vianov";
+  if(volaille) return "t_taron_l";
+  if(has("crops?") || has("crep simple")) return "t_grg"; // crops (simple) : veau
   if(fam.indexOf("abats")===0 || has("foie") || has("rognon") || has("langue") || has("coeur") || has("cervelle") || has("tete") || has("pansette") || has("tripe") || has("crepine")) return "t_nadaud";
   if(has("boeuf") || has("bcu")) return "t_deplanche";
   if(has("veau")) return "t_grg";
@@ -5149,7 +5154,7 @@ function cmdImporter(){
     let cmd = cmdTrouveCmd(cmdView.date, c ? c.id : null, pn);
     if(!cmd){ cmd = { id:"cmd"+Date.now().toString(36)+Math.random().toString(36).slice(2,5), date:cmdView.date, clientId: c ? c.id : null, partNom:pn, lignes:[], texte:"", createdAt:new Date().toISOString() }; state.commandes.push(cmd); }
     lignes.forEach(li=>{
-      const produit = String(li.produit).trim();
+      const produit = String(li.produit).trim().replace(/\b[Cc]uiss(?:ot|eau)x?s?(?: de veau)?\b/g,"Cuisseau de veau"); // cuissot = cuisseau de veau
       const qty = li.qty==null ? "" : String(li.qty).replace(".",",").trim();
       const uRaw = cmdNorm(li.unite||"").trim();
       const unite = uRaw ? (CMD_UNITS[uRaw] || CMD_UNITS[uRaw.replace(/s$/,"")] || (["kg","carton","pièce","sac","barquette"].includes(li.unite) ? li.unite : "")) : "";
