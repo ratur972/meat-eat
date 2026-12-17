@@ -5049,6 +5049,11 @@ function cmdAnalyseEtAjoute(){
       // « crops », « crops de veau », « crops simple » : c'est toujours des crops simples
       if(/^crops?\b/.test(cmdNorm(l.produit))){ l.produit = "Crops simple"; l.famille = "veau"; const gi = ensureGrille().items.find(x=>x.famille==="veau" && cmdNorm(x.nom)==="crops"); l.grilleId = gi ? gi.id : null; l.aVerifier = l.qty==="" ; }
       if(!l.unite && l.qty!=="") l.unite = "pièce"; // rien dit = à la pièce
+      // « culotte d'agneau » dit à l'oral, produit des tarifs « Agneau culotte » : on écrit dans l'ordre dit → « Culotte d'agneau »
+      { const m = /^(agneau|veau|boeuf|bœuf|porc|chevreau|mouton|genisse|génisse)\s+(.+)$/i.exec(l.produit||"");
+        if(m){ const esp = cmdNorm(m[1]).replace("œ","oe"), reste = m[2]; const rN = cmdNorm(reste).split(/\s+/)[0].replace(/s$/,"");
+          if(rN && new RegExp("\\b" + rN + "s?\\s+(de|d|du)\\s*'?\\s*" + esp).test(cmdNorm(l.entendu||"").replace(/'/g," ' ")))
+            l.produit = reste.charAt(0).toUpperCase() + reste.slice(1) + (/^[aeiouyh]/.test(esp) ? " d'" : " de ") + cmdNorm(m[1]).replace("boeuf","bœuf"); } }
       cmdApplyDefaultFourn(l); cmd.lignes.push(l);
     });
     cmd.texte = (cmd.texte ? cmd.texte + "\n" : "") + texte;
