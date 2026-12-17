@@ -5312,7 +5312,7 @@ function cmdClientCourt(id, nom){
   return p ? p.charAt(0).toUpperCase() + p.slice(1) : (c ? c.nom : nom);
 }
 // « 1ct fressure d'agneau », « 5kg blanc de poulet », « 1 sac de rognon rouge », « 2 agneau laiton »
-function cmdLigneMsg(q, u, produit){
+function cmdLigneMsg(q, u, produit, pcs){ // pcs : Nadaud veut « 3pcs » pour ce qui est à la pièce
   const n = numOf(q); const qt = n>0 ? cmdFmtQ(n) : "?";
   // comme dans tes messages : au singulier et en minuscules (« 2 agneau laiton »), sauf les sigles (IT, BCU…)
   const p = String(produit||"").split(" ").map((w,i)=>{
@@ -5324,6 +5324,7 @@ function cmdLigneMsg(q, u, produit){
   if(u==="kg") return qt + "kg " + p;
   if(u==="colis" || u==="carton") return qt + "ct " + p;
   if(u==="sac" || u==="barquette") return qt + " " + u + (n>1 ? "s" : "") + " de " + p;
+  if(pcs && n>0 && (u==="pièce" || !u)) return qt + "pcs " + p;
   return qt + " " + p;
 }
 function cmdJourDate(iso){
@@ -5340,7 +5341,7 @@ function cmdMailObjet(fid){ const f = cmdFourn(fid); const [y,m,dd] = cmdView.da
 // Mail : le prénom du client seul (« Akim »), sans le nom de la boucherie
 function cmdNomMail(cl){ const court = cl.court || cmdClientCourt(cl.id, cl.nom); return court; }
 function cmdMailText(g){
-  const blocs = g.liste.map((cl,i)=>"Cde" + (i+1) + " " + cmdNomMail(cl) + "\n" + cl.lignes.map(l=>cmdLigneMsg(l.qty, l.unite, l.produit)).join("\n")).join("\n\n");
+  const blocs = g.liste.map((cl,i)=>"Cde" + (i+1) + " " + cmdNomMail(cl) + "\n" + cl.lignes.map(l=>cmdLigneMsg(l.qty, l.unite, l.produit, g.fournisseurId==="t_nadaud")).join("\n")).join("\n\n");
   return `Bonjour,\n\nCommande pour le ${cmdDateLongue(cmdView.date)}\n\n${blocs}\n\nMerci`;
 }
 function cmdMailHref(fid, texte){ const ad = cmdContact(fid).mail || ""; return "mailto:" + encodeURIComponent(ad).replace(/%40/g,"@") + "?subject=" + encodeURIComponent(cmdMailObjet(fid)) + "&body=" + encodeURIComponent(String(texte).replace(/\r?\n/g,"\r\n")); } // CRLF : sinon Gmail colle tout en un seul bloc
@@ -5351,7 +5352,7 @@ function cmdRecapText(g){
     corps = Object.values(g.totaux).map(t=>cmdLigneMsg(t.total, t.unite, t.produit)).join("\n");
   }else{
     const num = f && cmdEstMail(f.id); // Nadaud (et fournisseurs aussi par mail) : Cde1, Cde2… aussi dans le SMS
-    corps = g.liste.map((cl,i)=>(num ? "Cde" + (i+1) + " " : "") + (cl.court || cmdClientCourt(cl.id, cl.nom)) + "\n" + cl.lignes.map(l=>cmdLigneMsg(l.qty, l.unite, l.produit)).join("\n")).join("\n\n");
+    corps = g.liste.map((cl,i)=>(num ? "Cde" + (i+1) + " " : "") + (cl.court || cmdClientCourt(cl.id, cl.nom)) + "\n" + cl.lignes.map(l=>cmdLigneMsg(l.qty, l.unite, l.produit, f && f.id==="t_nadaud")).join("\n")).join("\n\n");
   }
   return `Bonjour${f ? " " + cmdNoms(f.id) : ""}\nCde pour ${cmdJourDate(cmdView.date)}\n\n${corps}\n\nMerci`;
 }
