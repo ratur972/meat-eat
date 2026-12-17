@@ -5307,7 +5307,7 @@ function cmdClientCourt(id, nom){
   const sp = CMD_NOMS_COURTS.find(([k])=>n.includes(k)); if(sp) return sp[1];
   // le prénom dont le repère est le plus précis (« mhts » l'emporte sur « carrefour »)
   let p = null, best = 0;
-  Object.keys(CMD_PRENOMS).forEach(k=>{ if(k==="hakim") return; CMD_PRENOMS[k].forEach(x=>{ if(n.includes(x) && x.length>best){ best = x.length; p = k; } }); });
+  Object.keys(CMD_PRENOMS).forEach(k=>{ if(k==="akim") return; /* PFC Nord s'écrit « Hakim » (« Akim » reste reconnu à l'oral) */ CMD_PRENOMS[k].forEach(x=>{ if(n.includes(x) && x.length>best){ best = x.length; p = k; } }); });
   if(/\bmhts\b/.test(n)) p = "xavier";
   return p ? p.charAt(0).toUpperCase() + p.slice(1) : (c ? c.nom : nom);
 }
