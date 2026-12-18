@@ -650,6 +650,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       <strong>Tous les clients d'un coup</strong>
       <div class="sub" style="margin:4px 0 4px">Crée en une fois le bon de chaque client qui a des produits.</div>
       <button class="btn btn-block" id="genAllBtn">📄 Générer tous les PDF</button>
+      <div class="sub" id="genAllMsg" style="margin-top:8px"></div>
     </div>
     <button class="btn btn-ghost btn-block" data-tab="reception">← Retour : recevoir des produits</button>
   </section>
@@ -4164,11 +4165,14 @@ function printTourneeBons(dateIso){
   }
 }
 
-function generateForClient(clientId){
+// opts.silent (bouton « tous les clients ») : pas d'alerte ni d'ouverture de PDF par client ;
+// on renvoie le problème, et un seul PDF regroupé est ouvert à la fin.
+function generateForClient(clientId, opts){
+  const silent = !!(opts && opts.silent);
   const client = state.clients.find(c=>c.id===clientId);
   const lines = state.products.filter(p=>p.clientId===clientId);
-  if(!client){ return; }
-  if(lines.length===0){ alert("Ce client n'a aucun produit — ajoutez-en au moins un."); return; }
+  if(!client){ return { ok:false, err:"client introuvable" }; }
+  if(lines.length===0){ if(!silent) alert("Ce client n'a aucun produit — ajoutez-en au moins un."); return { ok:false, err:"aucun produit" }; }
 
   // Si window.jspdf n'est pas chargé (pas de réseau au moment de l'ouverture de la page,
   // ou blocage du script), on prévient clairement plutôt que de ne rien faire.
@@ -4184,6 +4188,7 @@ function generateForClient(clientId){
     const detail = problems
       .map(x => `• ${x.p.designation ? x.p.designation : "(sans désignation)"} : ${x.missing.join(", ")}`)
       .join("\n");
+    if(silent) return { ok:false, err:detail };
     alert("Impossible de générer le bon : des champs obligatoires (traçabilité, quantité, poids, prix) sont vides.\n\n" + detail + "\n\nComplétez-les dans « Recevoir les produits » avant de régénérer.");
     return;
   }
@@ -4201,7 +4206,7 @@ function generateForClient(clientId){
     meta.numero = numero;
     const { doc, totalProduits } = buildPdf(client, lines, meta);
     const safeName = ((meta.destNom && meta.destNom.trim()) || client.nom || "client").replace(/[^a-z0-9]+/gi,"_");
-    savePdfRobust(doc, `${numero}_${safeName}.pdf`);
+    if(!silent) savePdfRobust(doc, `${numero}_${safeName}.pdf`);
 
     const entry = {
       numero, clientId, clientNom: client.nom, destNom: meta.destNom || "", tva: meta.tva || 0,
@@ -4212,16 +4217,29 @@ function generateForClient(clientId){
     };
     if(existingIdx >= 0) state.history[existingIdx] = entry; else state.history.unshift(entry);
     scheduleAutoPush();
+    return { ok:true };
   }catch(err){
     console.error("Erreur génération PDF :", err);
+    if(silent) return { ok:false, err: (err && err.message) || String(err) };
     alert("La génération du PDF a échoué : " + (err && err.message ? err.message : err) + "\n\nSignalez ce message exact pour que ce soit corrigé.");
   }
 }
+// Tous les clients : les bons sont créés dans l'ordre de la tournée, puis UN SEUL PDF qui les regroupe est ouvert
+// (l'iPhone n'ouvre qu'un PDF par appui : avant, seul le 1er client s'ouvrait et les autres demandaient une autorisation).
 document.getElementById("genAllBtn").addEventListener("click", ()=>{
-  const ids = [...new Set(state.products.map(p=>p.clientId))];
-  const toGen = state.clients.filter(c => ids.includes(c.id));
+  const msg = document.getElementById("genAllMsg");
+  const ids = new Set(state.products.map(p=>p.clientId));
+  const toGen = sortedClients().filter(c => ids.has(c.id));
   if(toGen.length===0){ alert("Aucun produit saisi pour l'instant."); return; }
-  toGen.forEach((c,i)=>{ setTimeout(()=>generateForClient(c.id), i*350); });
+  if(!window.jspdf || !window.jspdf.jsPDF){ alert("Le générateur de PDF n'a pas pu se charger. Vérifiez la connexion, puis rouvrez l'application."); return; }
+  const faits = [], rates = [];
+  toGen.forEach(c=>{ const r = generateForClient(c.id, { silent:true }) || {}; (r.ok ? faits : rates).push({ c, err:r.err }); });
+  if(faits.length) printTourneeBons(state.tournee.date);
+  if(typeof renderHistory==="function") try{ renderHistory(); }catch(e){}
+  if(msg){
+    msg.innerHTML = `✅ ${faits.length} bon${faits.length>1?"s":""} créé${faits.length>1?"s":""} (un seul PDF, dans l'ordre de la tournée).`
+      + (rates.length ? `<div class="warn" style="margin-top:8px"><strong>⚠️ ${rates.length} client${rates.length>1?"s":""} sans bon</strong> (champs à compléter dans « Recevoir les produits ») :<br>` + rates.map(x=>`<strong>${esc(x.c.nom)}</strong><br>${esc(x.err||"").replace(/\n/g,"<br>")}`).join("<br><br>") + `</div>` : "");
+  }
 });
 
 // ---------- SAVE / LOAD (fichier JSON, car la page ne garde rien d'une visite à l'autre) ----------
