@@ -5370,6 +5370,15 @@ function cmdClientsHtml(){
 }
 // Récapitulatif par fournisseur, dans l'ordre de la tournée des fournisseurs ;
 // chez chaque fournisseur, les clients dans l'ordre de la tournée de livraison, avec leurs produits.
+// Clé de cumul (Taron…) : même produit malgré pluriel, majuscules, points, espaces en trop,
+// et unité vide = « pièce » (ex. « Chapons ordinaire PAC » et « chapon ordinaire pac. » = une seule ligne).
+function cmdCumulKey(produit, unite){
+  const w = cmdNorm(produit).replace(/[^a-z0-9\/\s]/g," ").split(/\s+/).filter(Boolean)
+    .map(x=> (x.length>3 && /[sx]$/.test(x) && !/ss$/.test(x) && !/^(sans|dans|avec|plus|moins|crops)$/.test(x)) ? x.slice(0,-1) : x);
+  let u = cmdNorm(unite||"").trim(); if(["","piece","pieces","pc","pcs","p"].includes(u)) u = "";
+  if(u==="colis" || u==="cartons") u = "carton"; if(u==="kgs") u = "kg";
+  return w.join(" ") + "|" + u;
+}
 function cmdRecap(){
   const groups = {};
   const ord = sortedClients().map(c=>c.id);
@@ -5381,7 +5390,7 @@ function cmdRecap(){
       const ck = (cmd.clientId || "?") + "|" + cmdPN(cmd.partNom);
       const cl = g.clients[ck] || (g.clients[ck] = { id: cmd.clientId, nom: c ? c.nom : "Client à choisir", court: cmdNomCmd(cmd), rank: ord.indexOf(cmd.clientId), lignes:[] });
       cl.lignes.push({ qty:l.qty, unite:l.unite||"", produit:cmdProduitLabel(l), cmdId:cmd.id, lid:l.id });
-      const pk = cmdNorm(cmdProduitLabel(l)) + "|" + (l.unite||"");
+      const pk = cmdCumulKey(cmdProduitLabel(l), l.unite);
       const t = g.totaux[pk] || (g.totaux[pk] = { produit:cmdProduitLabel(l), unite:l.unite||"", total:0, n:0, sansQte:false });
       const q = numOf(l.qty); if(q>0) t.total += q; else t.sansQte = true; t.n++;
     });
