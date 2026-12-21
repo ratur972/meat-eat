@@ -4949,14 +4949,14 @@ const CMD_TOURNEE_DEFAUT = [
   { id:"t_grg",       societe:"GRG",      contact:"JC",       fournit:"Veau" },
   { id:"t_grg_g",     societe:"GRG",      contact:"Gabriel",  fournit:"Carcasse de porc (rare)" },
   { id:"t_deplanche", societe:"Deplanche",contact:"Sébastien",fournit:"Bœuf" },
-  { id:"t_vianov",    societe:"Vianov",   contact:"Henri",    fournit:"Agneau, fressures d'agneau" },
+  { id:"t_vianov",    societe:"Vianov",   contact:"Henri",    fournit:"Agneau, rognon rouge d'agneau" },
   { id:"t_vianov_d",  societe:"Vianov",   contact:"David",    fournit:"Sous vide, seulement quand c'est dit (« chez David »)" },
   { id:"t_eurodis_m", societe:"Eurodis",  contact:"Moussa",   fournit:"Chèvre" },
   { id:"t_eurodis_i", societe:"Eurodis",  contact:"Ibrahim",  fournit:"Plus rien d'office (ses abats passent chez Nadaud)" },
   { id:"t_eurodis_p", societe:"Eurodis",  contact:"Pascal",   fournit:"Au cas où (aucun produit attribué d'office)" },
   { id:"t_taron_l",   societe:"Taron",    contact:"Louis",    contact2:"Alpha", fournit:"Volaille", cumul:true }, // message : tous les produits additionnés, pas par client
   { id:"t_taron_v",   societe:"Taron",    contact:"Valéry",   fournit:"Chevreau", cumul:true },
-  { id:"t_nadaud",    societe:"Nadaud",   contact:"Ibrahim",  fournit:"Tous les abats (sauf fressures d'agneau), sous vide, pièces de vente (onglet, bavette, aloyau…)" }
+  { id:"t_nadaud",    societe:"Nadaud",   contact:"Ibrahim",  fournit:"Tous les abats (fressures comprises, sauf rognon rouge), sous vide, pièces de vente (onglet, bavette, aloyau…)" }
 ];
 // Fournisseurs ajoutés à la main (Prise de commande → Par fournisseur → Fournisseurs et numéros), placés après un fournisseur choisi
 function cmdExtras(){ if(!Array.isArray(state.cmdFournExtra)) state.cmdFournExtra = []; return state.cmdFournExtra; }
@@ -4980,7 +4980,8 @@ function cmdRoute(l){
   // Depuis le 14/12 : les abats d'Eurodis (pieds de veau, têtes d'agneau rouges, langues de bœuf) se prennent chez Nadaud.
   if((/^pieds?\b/.test(pn) && (has("veau") || fam==="abats_veau")) || (/\bpieds? de veau\b/.test(txt) && !/\bsans pieds?\b/.test(txt))) return "t_nadaud";
   if(has("tete") && has("agneau") && has("rouge")) return "t_nadaud";
-  if(has("fressure")) return /\b(fr|france|francaise?s?)\b/.test(txt) ? "t_nadaud" : "t_vianov"; // fressure d'agneau : Vianov (fressure FR : Nadaud)
+  if(has("fressure")) return "t_nadaud";     // 21/12 : toutes les fressures chez Nadaud (Ibrahim)
+  if(has("rognon rouge")) return "t_vianov"; // 21/12 : rognon rouge d'agneau chez Vianov (Henri)
   // Depuis le 17/12 : TOUS les abats chez Nadaud (sauf fressures d'agneau), y compris rognon rouge, pieds d'agneau, têtes, pansettes…
   const volaille = fam==="volaille" || has("poulet") || has("volaille") || has("dinde") || has("canard") || has("pintade") || has("chapon") || has("caille");
   if(!volaille && (fam.indexOf("abats")===0 || /\b(foies?|rognons?|langues?|coeurs?|cervelles?|tetes?|pieds?|pansettes?|tripes?|crepines?|ris|rates?|queues?|fraises?|amourettes?|gras double|joues?|museaux?|mous?|poumons?|testicules?|animelles?)\b/.test(txt))) return "t_nadaud";
