@@ -5054,7 +5054,7 @@ function cmdOfDate(){ return ensureCommandes().filter(c=>c.date===cmdView.date);
 function cmdAnalyseEtAjoute(){
   const ta = document.getElementById("cmdTexte"); const texte = (ta.value||"").trim();
   if(!texte){ cmdView.msg = "Dictez ou écrivez d'abord une commande."; renderCommandes(); return; }
-  if(cmdRessembleJson(texte)){ // un bon de commande collé ici par erreur : on l'importe au lieu de le « dicter »
+  if(cmdRessembleJson(texte) || cmdParseCollage(ta.value)){ // bon de commande ou message de client collé ici : on l'importe : on l'importe au lieu de le « dicter »
     cmdView.importOpen = true; renderCommandes();
     const it = document.getElementById("cmdImpTxt"); if(it){ it.value = texte; ta.value = ""; return cmdImporter(); }
     cmdView.msg = "Ce texte est un bon de commande : colle-le dans « 📷 Bon de commande »."; return renderCommandes();
@@ -5168,11 +5168,62 @@ function cmdParseJson(brut){
   for(const s of tries){ try{ const d = JSON.parse(s); if(d && typeof d==="object") return d; }catch(e){} try{ const d = JSON.parse(s.replace(/,\s*([}\]])/g,"$1")); if(d && typeof d==="object") return d; }catch(e){} }
   return null;
 }
+// ---- Commande collée (SMS / WhatsApp d'un client) : « Bie centre » puis une ligne par produit :
+// quantité (+ unité) · produit · prix de vente (facultatif). Ex. « 1/2 veau s/p 9,70€ », « 5pcs fressure d agneau », « 3kg rg blanc agneau ».
+const CMD_COLLE_ABREV = [[/\brgs?\b/gi,"rognon"],[/\bagx\b/gi,"agneau"],[/\bvx\b/gi,"veau"],[/\bbf\b/gi,"bœuf"],[/\bboeuf\b/gi,"bœuf"],[/\bcrep(s)?\b/gi,"crops"],[/\bcuissots?\b/gi,"cuisseau"],[/\bbl\b/gi,"blanc"],[/\blr\b|\bl\/r\b/gi,"Label Rouge"],[/\bd\s+(?=[aeiouyhéèâ])/gi,"d'"]];
+const CMD_COLLE_GARDE = new Set(["crops","s/p","ris","os","pcs","bcuh","bcu","pad","pac","fmp","rtk","lr","ue","fr","it","s/os","s/px"]);
+function cmdColleSing(w){
+  const lw = w.toLowerCase(); if(CMD_COLLE_GARDE.has(lw) || w.length<=3 || /[\/\d]/.test(w)) return w;
+  if(/eaux$/i.test(w)) return w.slice(0,-1);          // agneaux → agneau, veaux → veau
+  if(/[^s]s$/i.test(w)) return w.slice(0,-1);         // têtes → tête, petites → petite
+  return w;
+}
+function cmdColleProduit(t){
+  let s = " " + t.trim() + " ";
+  CMD_COLLE_ABREV.forEach(([re,v])=>{ s = s.replace(re, v); });
+  s = s.trim().replace(/\s+/g," ").split(" ").map(cmdColleSing).join(" ");
+  if(/^crops$/i.test(s)) s = "crops simple";
+  // « pansette agneau » → « pansette d'agneau » (morceau puis espèce, sans « de »)
+  const m = /^(.+?)\s+(agneau|veau|bœuf|porc|chevreau|mouton|poulet|dinde|canard)(\b.*)$/i.exec(s);
+  if(m && !/\b(de|d'|du)\s*$/i.test(m[1]) && !/^(1\/2|demi)$/i.test(m[1].trim())) s = m[1] + (/^[aeiouyh]/i.test(m[2]) ? " d'" : " de ") + m[2].toLowerCase() + m[3];
+  s = s.replace(/\b(s\/p|s\/os|s\/px|ue|fr|it|bcuh?|pad|pac|fmp|rtk)\b/gi, x=>x.toUpperCase());
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+function cmdParseCollage(texte){
+  const lignesTxt = String(texte||"").split(/\r?\n/).map(x=>x.replace(/[\u00A0\u202F]/g," ").trim()).filter(Boolean);
+  if(lignesTxt.length < 2) return null;
+  const commandes = []; let cur = null, nbProd = 0;
+  const UNIT = { pcs:"pièce", pc:"pièce", piece:"pièce", pieces:"pièce", "pièce":"pièce", "pièces":"pièce", kg:"kg", kgs:"kg", kilo:"kg", kilos:"kg", k:"kg", ct:"carton", cts:"carton", carton:"carton", cartons:"carton", colis:"carton", sac:"sac", sacs:"sac", barquette:"barquette", barquettes:"barquette" };
+  lignesTxt.forEach(raw=>{
+    let l = raw.replace(/^[-•*·–]\s*/,"");
+    // prix de vente en fin de ligne : « 9,70€ », « 9.70 € », « 9,70 »
+    let prix = "";
+    const mp = /\s+(\d+(?:[.,]\d{1,2})?)\s*(?:€|eur|euros?)\s*$/i.exec(l) || /\s+(\d+[.,]\d{1,2})\s*$/.exec(l);
+    if(mp){ prix = mp[1].replace(".",","); l = l.slice(0, mp.index).trim(); }
+    let mq = /^(\d+(?:[.,]\d+)?)\s*([a-zA-Zèé]+)?\.?\s+(.+)$/.exec(l), qty = "", unite = "", prod = "";
+    if(/^1\/2\s/.test(l)){ qty = "1"; prod = l; }
+    else if(mq){
+      qty = mq[1].replace(".",",");
+      const u0 = (mq[2]||"").toLowerCase();
+      if(u0 && UNIT[u0]){ unite = UNIT[u0]; prod = mq[3]; }
+      else prod = (mq[2] ? mq[2] + " " : "") + mq[3];
+      prod = prod.replace(/^(de|d')\s*/i,"");
+    }
+    if(!qty){ // ligne sans quantité = nom du client
+      cur = { client: l.replace(/^bie\b\.?/i,"Boucherie").replace(/^bcherie\b/i,"Boucherie"), lignes: [] }; commandes.push(cur); return;
+    }
+    if(!cur){ cur = { client:"", lignes:[] }; commandes.push(cur); }
+    const li = { qty, unite, produit: cmdColleProduit(prod) }; if(prix) li.prix = prix;
+    cur.lignes.push(li); nbProd++;
+  });
+  return nbProd ? { commandes: commandes.filter(c=>c.lignes.length) } : null;
+}
 function cmdImporter(){
   const ta = document.getElementById("cmdImpTxt"); const msg = document.getElementById("cmdImpMsg");
   const brut = (ta.value||"").trim(); if(!brut){ msg.textContent = "Colle d'abord le texte reçu."; return; }
-  const data = cmdParseJson(brut);
+  let data = cmdParseJson(brut);
   if(!data && cmdRessembleJson(brut)){ msg.textContent = "⚠️ Le texte collé est incomplet ou abîmé (copie coupée ?). Recopie le bloc en entier, du premier { au dernier }, puis réessaie. Rien n'a été ajouté."; return; }
+  if(!data) data = cmdParseCollage(brut); // commande collée depuis un SMS / WhatsApp de client
   if(!data){ // texte simple : on le traite comme une dictée
     document.getElementById("cmdTexte").value = brut; cmdView.importOpen = false; return cmdAnalyseEtAjoute();
   }
