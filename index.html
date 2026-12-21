@@ -3667,8 +3667,21 @@ function ensureParticuliers(){
   if(state.clients.some(c=>isParticulier(c))) return;
   state.clients.push({id:"c_part", nom:"Particuliers", particulier:true, siret:"", adresse:"", cpVille:"", tel1:"", tel2:"", email:""});
 }
+// Lignes d'un bon rangées dans l'ordre de la tournée des fournisseurs (GRG, Deplanche, Vianov, Eurodis, Taron, Nadaud…),
+// et non dans l'ordre où les bons fournisseurs ont été pris en photo. Même fournisseur : ordre de saisie gardé.
+function blFournRank(p){
+  const n = s => String(s||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim();
+  const f = n(p && p.fournisseur); if(!f) return 9999;
+  let tour = []; try{ if(typeof cmdTournee==="function") tour = cmdTournee(); }catch(e){}
+  if(!tour.length) tour = ["GRG","Deplanche","Vianov","Eurodis","Taron","Nadaud"].map(s=>({societe:s}));
+  for(let i=0;i<tour.length;i++){ const s = n(tour[i].societe); if(s && (f.includes(s) || s.includes(f))) return i; }
+  return 9000;
+}
+function blOrdreTournee(lines){
+  return lines.map((p,i)=>({p,i,r:blFournRank(p)})).sort((a,b)=> a.r-b.r || a.i-b.i).map(x=>x.p);
+}
 function currentLines(){
-  return rupLast(state.products.filter(p=>p.clientId===activeClientId));
+  return rupLast(blOrdreTournee(state.products.filter(p=>p.clientId===activeClientId)));
 }
 
 function renderGenerateTop(){
@@ -4180,7 +4193,7 @@ function printTourneeBons(dateIso){
 function generateForClient(clientId, opts){
   const silent = !!(opts && opts.silent);
   const client = state.clients.find(c=>c.id===clientId);
-  const lines = state.products.filter(p=>p.clientId===clientId);
+  const lines = blOrdreTournee(state.products.filter(p=>p.clientId===clientId));
   if(!client){ return { ok:false, err:"client introuvable" }; }
   if(lines.length===0){ if(!silent) alert("Ce client n'a aucun produit — ajoutez-en au moins un."); return { ok:false, err:"aucun produit" }; }
 
