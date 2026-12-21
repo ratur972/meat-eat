@@ -2579,6 +2579,8 @@ const CATALOG_FAMILLES = [
 // Pour ces familles, le fournisseur ne donne que Lot + Origine + Date d'expiration —
 // pas de N°ABT, d'atelier de découpe ni de trace. On affiche donc des champs différents.
 const SIMPLIFIED_TRACE_FAMILLES = ["volaille", "chevreau"];
+// Produit avec date d'expiration : volaille/chevreau, ou coché à la main (« avecDLC ») pour tout autre produit.
+function hasDLC(p){ return !!p && (SIMPLIFIED_TRACE_FAMILLES.includes(p.famille) || !!p.avecDLC); }
 // Le catalogue vit dans l'état partagé (state.catalog) pour que les ajouts/modifications
 // soient synchronisés entre appareils. Tant qu'il n'a jamais été modifié, on part de la liste d'origine.
 function getCatalog(){
@@ -2691,10 +2693,9 @@ function missingTraceFields(p){
     missing.push("poids");
   }
   if(!p.offert && (!p.prixHT || !String(p.prixHT).trim())) missing.push("prix HT");
-  const simplified = SIMPLIFIED_TRACE_FAMILLES.includes(p.famille);
-  if(simplified){
-    if(!p.datePeremption) missing.push("date d'expiration");
-  }else{
+  const simplified = hasDLC(p);
+  // Date d'expiration : jamais obligatoire (elle n'est pas toujours écrite sur le bon fournisseur).
+  if(!simplified){
     if(!p.nabt || !String(p.nabt).trim()) missing.push("N° ABT");
     if(!p.atelier || !String(p.atelier).trim()) missing.push("atelier de découpe");
     if(!p.trace || !String(p.trace).trim()) missing.push("trace");
@@ -2706,7 +2707,7 @@ function missingTraceFields(p){
 function productFields(p){
   // Volaille et chevreau : le fournisseur ne donne que Lot + Origine + Date d'expiration
   // (pas de N°ABT / atelier / trace). On adapte donc les champs affichés.
-  const simplified = SIMPLIFIED_TRACE_FAMILLES.includes(p.famille);
+  const simplified = hasDLC(p);
   return `
     <div class="row">
       <div><label>Client</label><select data-f="clientId">${clientOptions(p.clientId)}</select></div>
@@ -2738,6 +2739,9 @@ function productFields(p){
     </div>
     <div class="chkline"><input type="checkbox" ${p.promo?"checked":""} data-f="promo"><span>🏷️ Promo (« PROMO » en gras sous le prix sur le bon)</span></div>
     <div class="meta" data-role="margeInfo"></div>
+    ${SIMPLIFIED_TRACE_FAMILLES.includes(p.famille) ? "" : `<div class="card-actions" style="margin:6px 0">
+      <button type="button" class="btn btn-sm ${p.avecDLC?"btn-accent":""}" data-action="toggleDLC">${p.avecDLC?"📅 Date d'expiration (comme la volaille) : touchez pour revenir à N° ABT / atelier / trace":"📅 Mettre une date d'expiration (comme la volaille)"}</button>
+    </div>`}
     <div class="row">
       <div><label>Lot</label><input type="text" value="${esc(p.lot)}" data-f="lot"></div>
       <div><label>Origine</label><input type="text" value="${esc(p.origine)}" data-f="origine"></div>
@@ -3191,6 +3195,12 @@ function renderProducts(){
     p.rupture = !p.rupture; if(p.rupture) p.offert = false;
     renderProducts(); renderTourneeSummary(); scheduleAutoPush();
   }));
+  el.querySelectorAll('[data-action="toggleDLC"]').forEach(b=>b.addEventListener("click", e=>{
+    const p = state.products.find(x=>x.id===e.target.closest(".card").dataset.id);
+    if(!p) return;
+    p.avecDLC = !p.avecDLC;
+    renderProducts(); scheduleAutoPush();
+  }));
   el.querySelectorAll('[data-action="toggleOffert"]').forEach(b=>b.addEventListener("click", e=>{
     const p = state.products.find(x=>x.id===e.target.closest(".card").dataset.id);
     if(!p) return;
@@ -3404,7 +3414,7 @@ document.getElementById("addProductBtn").addEventListener("click", ()=> addProdu
         poids:txt(it.poids), piece:txt(it.piece), prixHT:catPrix, lot:txt(it.lot), origine:txt(it.origine),
         nabt:txt(it.nabt), atelier:txt(it.atelier), trace:txt(it.trace), datePeremption:txt(it.datePeremption),
         prixAchatKg:txt(it.prixAchatKg), halal: it.halal==null ? isPfcHalalClient(c.id) : !!it.halal || isPfcHalalClient(c.id),
-        vacheMixte:!!it.vacheMixte, promo:false, venduPiece: it.venduPiece==null ? !!(cat && cat.venduPiece) : !!it.venduPiece, race:txt(it.race), rupture:!!it.rupture, offert:!!it.offert && !it.rupture
+        vacheMixte:!!it.vacheMixte, avecDLC:!!it.avecDLC, promo:false, venduPiece: it.venduPiece==null ? !!(cat && cat.venduPiece) : !!it.venduPiece, race:txt(it.race), rupture:!!it.rupture, offert:!!it.offert && !it.rupture
       });
       ok++;
     });
@@ -4286,7 +4296,7 @@ function renderHistoryEdit(){
       <div><label>Frais de livraison HT (€)</label><input type="text" inputmode="decimal" id="editFrais" value="${esc(d.frais)}"></div>
     </div>
     ${d.lines.map((l,i)=>{
-      const simp = SIMPLIFIED_TRACE_FAMILLES.includes(l.famille);
+      const simp = hasDLC(l);
       return `<div class="card" data-i="${i}">
         <div class="row"><div><label>Désignation</label><input type="text" value="${esc(l.designation)}" data-f="designation"></div></div>
         <div class="row">
@@ -4302,6 +4312,7 @@ function renderHistoryEdit(){
           <div><label>Origine</label><input type="text" value="${esc(l.origine)}" data-f="origine"></div>
         </div>
         ${isBcuName(l.designation) ? `<div class="row"><div><label>Race</label><select data-f="race"><option value="">— choisir —</option>${RACES.map(r=>`<option value="${esc(r)}" ${l.race===r?"selected":""}>${esc(r)}</option>`).join("")}</select></div></div>` : ""}
+        ${SIMPLIFIED_TRACE_FAMILLES.includes(l.famille) ? "" : `<div class="chkline"><input type="checkbox" ${l.avecDLC?"checked":""} data-f="avecDLC"><span>📅 Date d'expiration (comme la volaille, sans N° ABT / atelier / trace)</span></div>`}
         ${simp ? `<div class="row"><div><label>Date d'expiration</label><input type="date" value="${esc(l.datePeremption)}" data-f="datePeremption"></div></div>` : `
         <div class="row">
           <div><label>N° ABT</label><input type="text" value="${esc(l.nabt)}" data-f="nabt"></div>
@@ -4335,6 +4346,7 @@ function renderHistoryEdit(){
         d.lines[i][other] = false;
         const ob = e.target.closest(".card").querySelector('[data-f="'+other+'"]'); if(ob) ob.checked = false;
       }
+      if(f==="avecDLC"){ renderHistoryEdit(); return; }
       if(f==="venduPiece"){
         const pi = e.target.closest(".card").querySelector('[data-f="poids"]');
         pi.disabled = d.lines[i].venduPiece;
