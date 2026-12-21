@@ -5490,7 +5490,8 @@ function cmdHrefFor(fid, texte, deux){
   const txt = encodeURIComponent(texte);
   if(c.canal!=="whatsapp"){
     const ios = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
-    const cp = cmdCopie(); const nums = [c.tel, cp && cp.tel].filter(Boolean).map(x=>String(x).replace(/[^0-9+]/g,"")).filter((x,i,a)=>x && a.indexOf(x)===i);
+    // SMS : la 2e personne (ex. Taron : Louis et Alpha) est mise dans le même groupe que le contact principal et Pascal/Arthur.
+    const cp = cmdCopie(); const nums = [c.tel, !deux && c0.tel2, cp && cp.tel].filter(Boolean).map(x=>String(x).replace(/[^0-9+]/g,"")).filter((x,i,a)=>x && a.indexOf(x)===i);
     if(nums.length > 1) return ios ? "sms:/open?addresses=" + nums.join(",") + "&body=" + txt : "sms:" + nums.join(",") + "?body=" + txt;
     return "sms:" + nums[0] + (ios ? "&" : "?") + "body=" + txt;
   }
@@ -5504,8 +5505,8 @@ function cmdPreviewHtml(g){
     <label>Message pour ${cmdH(cmdNoms(fk))} (vous pouvez le modifier)</label>
     ${cmdGroupeHtml(c)}
     <textarea id="cmdPrevTxt" rows="${Math.min(18, txt.split("\n").length + 1)}" style="width:100%">${cmdH(txt)}</textarea>
-    ${btn(false, f.contact)}
-    ${n2 ? btn(true, n2) : ""}
+    ${(n2 && c.canal!=="whatsapp" && c.tel2) ? btn(false, f.contact + " et " + n2 + (cmdCopie() && cmdCopie().tel ? " (+ " + cmdCopie().nom + ")" : "") + " en groupe") : btn(false, f.contact)}
+    ${(n2 && (c.canal==="whatsapp" || !c.tel2)) ? btn(true, n2) : ""}
     <button class="btn btn-sm btn-block" data-action="cmdCopyPrev">📋 Copier</button>
     <button class="btn btn-sm btn-ghost btn-block" data-action="cmdPreviewClose">Fermer</button>
   </div>`;
