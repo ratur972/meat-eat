@@ -2244,9 +2244,23 @@ function frHtml(){
     `<table style="width:100%;border-collapse:collapse;font-size:.82rem;margin-top:8px"><tr style="color:var(--muted)"><th style="text-align:left;padding:3px 4px"></th><th style="text-align:right;padding:3px 4px">${lab(sy)}</th><th style="text-align:right;padding:3px 4px">${lab(cy)}</th><th style="text-align:right;padding:3px 4px">Écart</th></tr>${rows}</table>` +
     sum + (series.some(p=>p.partial && p.cur!==null) ? `<div class="sub" style="margin-top:6px;font-size:.82rem">* Mois en cours, pas terminé : il n'entre pas dans l'écart.</div>` : "") + det + noteTxt;
 }
+// Date du dernier import d'un tableau Excel (« mg » = marge en valeurs, « fr » = frais du mois).
+function impLine(kind){
+  const o = kind === "mg" ? state.impMarges : state.impFrais;
+  const box = t => `<div class="card" style="margin-bottom:10px;padding:10px 12px"><span class="sub">📥 Dernier import du tableau Excel :</span> ${t}</div>`;
+  if(o && o.at){
+    const d = new Date(o.at), days = Math.floor((new Date().setHours(0,0,0,0) - new Date(d).setHours(0,0,0,0)) / 864e5);
+    const when = d.toLocaleDateString("fr-FR",{day:"2-digit",month:"2-digit",year:"numeric"}) + " à " + d.toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"});
+    const ago = days <= 0 ? "aujourd'hui" : days === 1 ? "hier" : `il y a ${days} jours`;
+    return box(`<strong>${when}</strong> <span class="sub">(${ago})</span>${o.file ? `<div class="sub" style="font-size:.78rem;margin-top:2px">Fichier : ${esc(o.file)}</div>` : ""}`);
+  }
+  // Imports faits avant l'ajout de cette ligne : seule la date du jour était gardée (marge en valeurs).
+  if(kind === "mg"){ const ds = Object.values(state.histExcel || {}).map(v=>v.le).filter(Boolean).sort(); if(ds.length){ const x = ds[ds.length-1].split("-"); return box(`<strong>${x[2]}/${x[1]}/${x[0]}</strong> <span class="sub">(heure inconnue)</span>`); } }
+  return box(`<span style="color:var(--warn)">date inconnue</span><div class="sub" style="font-size:.78rem;margin-top:2px">Réimporte ton tableau en bas de la page : la date s'affichera ici.</div>`);
+}
 function renderFrais(){
   const el = document.getElementById("fraisContent"); if(!el) return;
-  el.innerHTML = frHtml();
+  el.innerHTML = impLine("fr") + frHtml();
   [["frExo","exoStart",v=>parseInt(v,10)],["frCmp","cmp",v=>v],["frCat","cat",v=>v]].forEach(([id,key,cv])=>{
     const s = el.querySelector("#"+id); if(s) s.addEventListener("change", ()=>{ frView[key] = cv(s.value); renderFrais(); });
   });
@@ -2364,6 +2378,7 @@ function renderMnette(){
       const old = state.histFrais || {}; let changed = 0;
       ks.forEach(k=>{ const o = old[k] || HISTORIQUE_FRAIS[k]; if(!o || Math.abs(frTot(o) - frTot(got[k])) > 0.5) changed++; });
       state.histFrais = Object.assign({}, old, got);
+      state.impFrais = { at: new Date().toISOString(), file: f.name || "" };
       scheduleAutoPush(); renderFrais(); renderMnette();
       const lbl = k => MOIS_COURTS[parseInt(k.slice(5),10)-1] + " " + k.slice(0,4);
       res.innerHTML = `✅ <strong>${ks.length}</strong> mois lus (${lbl(ks[0])} → ${lbl(ks[ks.length-1])}), dont <strong>${changed}</strong> nouveau(x) ou modifié(s). Poids et prix au kilo trouvés sur <strong>${ks.filter(k=>got[k].kg > 0).length}</strong> mois. Le mois en cours est marqué « * » tant qu'il n'est pas fini.`;
@@ -2396,6 +2411,7 @@ function renderMnette(){
       const oldW = state.histExcelWeeks || {}; let wChanged = 0;
       Object.keys(wkKeep).forEach(k=>{ const o = oldW[k] || HISTORIQUE_SEM[k]; if(!o || Math.abs(o.ca - wkKeep[k].ca) > 0.5 || Math.abs(o.marge - wkKeep[k].marge) > 0.5) wChanged++; });
       state.histExcelWeeks = Object.assign({}, oldW, wkKeep);
+      state.impMarges = { at: new Date().toISOString(), file: f.name || "" };
       const wN = Object.keys(wkKeep).length;
       scheduleAutoPush();
       if(typeof renderMarges === "function") renderMarges();
@@ -2932,7 +2948,7 @@ function renderMarges(){
       (wkKeys.length > 8 && !v.showAll ? `<button class="btn btn-block btn-ghost" data-go="more">Voir les semaines plus anciennes</button>` : "") +
       `<button class="btn btn-block btn-ghost" data-go="months" style="margin-top:10px">📅 Cumul des bons par mois</button>`;
   }
-  el.innerHTML = html;
+  el.innerHTML = (v.level === "home" ? impLine("mg") : "") + html;
   if(v.level === "home") bindMargesChart(el);
   el.querySelectorAll("[data-go]").forEach(b=>{
     b.addEventListener("click", ()=>{
