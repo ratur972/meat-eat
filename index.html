@@ -4701,6 +4701,7 @@ function cmdParseNum(w){
 // Découpe le texte en morceaux : « . ; » retours à la ligne, virgules (hors nombres décimaux), « et », « puis », « plus ».
 function cmdChunks(text){
   let t = cmdNorm(text).replace(/(\d)[,.](\d)/g,"$1§$2");
+  t = t.replace(/(^|[^a-z])c\s*\.?\s*t\s*\.?(?![a-z])/g,"$1ct ").replace(/(^|[^a-z])(cts?|kgs?|pcs?|k)\.(?=\s|$)/g,"$1$2"); // « 1 C.T. », « 1 CT. » = 1 carton
   t = t.replace(/(\d)(kgs?|kilos?|k|pcs?|pieces?|cartons?|cts?|colis|sacs?)(?![a-z])/g,"$1 $2"); // « 20kg » = « 20 kg »
   t = t.replace(/\bpuis\b|\bensuite\b|\bplus\b|\bet aussi\b/g," | ").replace(/\bet\b(?!\s+demi)/g," | ").replace(/[.;,!?\n]+/g," | ");
   const NUMW = /^(\d+(§\d+)?|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|treize|quatorze|quinze|seize|vingt|trente|quarante|cinquante|soixante|cent)$/;
@@ -5231,6 +5232,7 @@ function cmdParseCollage(texte){
   const UNIT = { pcs:"pièce", pc:"pièce", piece:"pièce", pieces:"pièce", "pièce":"pièce", "pièces":"pièce", kg:"kg", kgs:"kg", kilo:"kg", kilos:"kg", k:"kg", ct:"carton", cts:"carton", carton:"carton", cartons:"carton", colis:"carton", sac:"sac", sacs:"sac", barquette:"barquette", barquettes:"barquette" };
   lignesTxt.forEach(raw=>{
     let l = raw.replace(/^[-•*·–]\s*/,"");
+    l = l.replace(/(^|[\s\d])c\s?\.\s?t\.?(?=\s|$)/gi,"$1ct"); // « 1 C.T. » = 1 carton
     // prix de vente en fin de ligne : « 9,70€ », « 9.70 € », « 9,70 »
     let prix = "";
     const mp = /\s+(\d+(?:[.,]\d{1,2})?)\s*(?:€|eur|euros?)\s*$/i.exec(l) || /\s+(\d+[.,]\d{1,2})\s*$/.exec(l);
