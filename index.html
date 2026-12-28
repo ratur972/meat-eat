@@ -4701,6 +4701,7 @@ function cmdParseNum(w){
 // Découpe le texte en morceaux : « . ; » retours à la ligne, virgules (hors nombres décimaux), « et », « puis », « plus ».
 function cmdChunks(text){
   let t = cmdNorm(text).replace(/(\d)[,.](\d)/g,"$1§$2");
+  t = t.replace(/(\d)(kgs?|kilos?|k|pcs?|pieces?|cartons?|cts?|colis|sacs?)(?![a-z])/g,"$1 $2"); // « 20kg » = « 20 kg »
   t = t.replace(/\bpuis\b|\bensuite\b|\bplus\b|\bet aussi\b/g," | ").replace(/\bet\b(?!\s+demi)/g," | ").replace(/[.;,!?\n]+/g," | ");
   const NUMW = /^(\d+(§\d+)?|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|treize|quatorze|quinze|seize|vingt|trente|quarante|cinquante|soixante|cent)$/;
   const res = [];
@@ -4710,7 +4711,10 @@ function cmdChunks(text){
     w.forEach((x,i)=>{
       const prev = w[i-1];
       // Un deuxième nombre après des mots = une nouvelle ligne (« 5 têtes d'agneau 2,5 kg de cervelle »)
-      if(NUMW.test(x) && curr.length && prev && !NUMW.test(prev) && !/^(et|un|une|de|s\/|a\/)$/.test(prev) && curr.some(y=>!NUMW.test(y) && !CMD_UNITS[y])) { res.push(curr.join(" ")); curr = []; }
+      // … sauf si le nombre ne fait que donner la quantité du produit dit juste avant (« pansette 20 kg »)
+      let k = i+1; while(k<w.length && !NUMW.test(w[k])) k++;
+      const qteApres = w.slice(i+1, k).every(y=>CMD_UNITS[y] || /^(de|d)$/.test(y)) && !curr.some(y=>NUMW.test(y));
+      if(NUMW.test(x) && !qteApres && curr.length && prev && !NUMW.test(prev) && !/^(et|un|une|de|s\/|a\/)$/.test(prev) && curr.some(y=>!NUMW.test(y) && !CMD_UNITS[y])) { res.push(curr.join(" ")); curr = []; }
       curr.push(x);
     });
     if(curr.length) res.push(curr.join(" "));
@@ -5232,7 +5236,9 @@ function cmdParseCollage(texte){
     const mp = /\s+(\d+(?:[.,]\d{1,2})?)\s*(?:€|eur|euros?)\s*$/i.exec(l) || /\s+(\d+[.,]\d{1,2})\s*$/.exec(l);
     if(mp){ prix = mp[1].replace(".",","); l = l.slice(0, mp.index).trim(); }
     let mq = /^(\d+(?:[.,]\d+)?)\s*([a-zA-Zèé]+)?\.?\s+(.+)$/.exec(l), qty = "", unite = "", prod = "";
-    if(/^1\/2\s/.test(l)){ qty = "1"; prod = l; }
+    const mFin = /^(.+?)\s+(\d+(?:[.,]\d+)?)\s*([a-zA-Zèé]+)\.?$/.exec(l); // quantité après le produit : « Pansette 20 kg »
+    if(!mq && mFin && UNIT[mFin[3].toLowerCase()]){ qty = mFin[2].replace(".",","); unite = UNIT[mFin[3].toLowerCase()]; prod = mFin[1].replace(/\s*:\s*$/,""); }
+    else if(/^1\/2\s/.test(l)){ qty = "1"; prod = l; }
     else if(mq){
       qty = mq[1].replace(".",",");
       const u0 = (mq[2]||"").toLowerCase();
