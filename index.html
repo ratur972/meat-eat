@@ -3411,6 +3411,7 @@ document.getElementById("addProductBtn").addEventListener("click", ()=> addProdu
         if(txt(it.piece) !== "") ex.piece = txt(it.piece);
         // Le prix de vente (prixHT) et « vendu à la pièce » restent ceux déjà saisis : jamais modifiés ici
         // (sauf si la ligne n'a pas encore de prix : on prend alors celui du tarif de la semaine, s'il existe).
+        if(!txt(ex.prixHT) && txt(it.prixHT)){ ex.prixHT = txt(it.prixHT).replace(",", "."); if(it.venduPiece!=null) ex.venduPiece = !!it.venduPiece; }
         if(!txt(ex.prixHT)){ const tp = tarifPrice(it, c); if(tp){ ex.prixHT = tp; fromTarif++; } else if(it.tarif) noTarif.push(txt(it.designation) + " (" + c.nom + ")"); }
         if(it.halal) ex.halal = true;
         if(it.vacheMixte) ex.vacheMixte = true;
@@ -3420,9 +3421,9 @@ document.getElementById("addProductBtn").addEventListener("click", ()=> addProdu
       }
       // Nouvelle ligne : prix de vente et « vendu à la pièce » repris du catalogue (sauf client « sans prix »).
       const cat = getCatalog().find(x=>normN(x.nom)===normN(it.designation));
-      const tp = tarifPrice(it, c);
-      if(tp) fromTarif++; else if(it.tarif) noTarif.push(txt(it.designation) + " (" + c.nom + ")");
-      const catPrix = tp || ((cat && cat.prixHT && !isNoPricePrefillClient(c.id)) ? String(cat.prixHT) : "");
+      const tp = txt(it.prixHT) ? "" : tarifPrice(it, c);
+      if(tp) fromTarif++; else if(!txt(it.prixHT) && it.tarif) noTarif.push(txt(it.designation) + " (" + c.nom + ")");
+      const catPrix = (txt(it.prixHT) ? txt(it.prixHT).replace(",", ".") : "") || tp || ((cat && cat.prixHT && !isNoPricePrefillClient(c.id)) ? String(cat.prixHT) : "");
       created.push(txt(it.designation) + " (" + c.nom + ")");
       const newPid = newId(); createdIds.add(newPid);
       state.products.push({
