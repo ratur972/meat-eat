@@ -653,7 +653,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       <div class="sub" style="margin:4px 0 4px">Crée en une fois le bon de chaque client qui a des produits.</div>
       <div class="gen-row">
         <button class="btn" id="genAllBtn">📄 Générer tout</button>
-        <button class="btn" id="printAllBtn">🖨️ Imprimer tout</button>
+        <button class="btn" id="saveAllBtn">💾 Enregistrer tout</button>
       </div>
       <div class="sub" id="genAllMsg" style="margin-top:8px"></div>
     </div>
@@ -784,7 +784,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     <div class="card helpcard"><strong>Pendant la tournée</strong>
       <div class="sub" style="margin-top:6px;line-height:1.55">
         <b>📥 Recevoir les produits</b> : pour chaque produit du bon fournisseur, choisissez le client, puis le produit dans le catalogue (il pré-remplit origine, N° ABT, atelier, trace, halal, prix). Il reste à saisir la quantité, le poids, le lot (et le prix s'il n'est pas pré-rempli).<br>
-        <b>🧾 Préparer les bons</b> : choisissez un client, vérifiez le sous-total en haut, puis « Générer » (ouvre le PDF) ou « Imprimer » (choisissez Phomemo dans la liste). Si un champ obligatoire est vide, une alerte vous dit lequel.<br>
+        <b>🧾 Préparer les bons</b> : choisissez un client, vérifiez le sous-total en haut, puis « Générer » (ouvre le PDF) ou « Enregistrer » (met le bon dans Photos, à imprimer ensuite). Si un champ obligatoire est vide, une alerte vous dit lequel.<br>
         Le bon est remis au client à la livraison. Il est enregistré dans « Bons déjà faits ».
       </div>
     </div>
@@ -3711,10 +3711,10 @@ function renderGenerateTop(){
   const lines = currentLines();
   el.innerHTML = `<div class="gen-row">
     <button class="btn btn-accent" id="genTopBtn">📄 Générer (${lines.length})</button>
-    <button class="btn" id="printTopBtn">🖨️ Imprimer</button>
+    <button class="btn" id="saveTopBtn">💾 Enregistrer</button>
   </div>`;
   document.getElementById("genTopBtn").addEventListener("click", ()=>generateForClient(activeClientId));
-  document.getElementById("printTopBtn").addEventListener("click", ()=>generateForClient(activeClientId, { share:true }));
+  document.getElementById("saveTopBtn").addEventListener("click", ()=>generateForClient(activeClientId, { photo:true }));
 }
 
 function renderClientCard(){
@@ -3809,7 +3809,7 @@ function renderOrderArea(){
     <button class="btn btn-accent btn-block" id="addLineHereBtn">+ Ajouter un produit pour ce client</button>
     <div class="gen-row">
       <button class="btn" id="genOneBtn">📄 Générer</button>
-      <button class="btn" id="printOneBtn">🖨️ Imprimer</button>
+      <button class="btn" id="saveOneBtn">💾 Enregistrer</button>
     </div>
   `;
 
@@ -3856,7 +3856,7 @@ function renderOrderArea(){
     scheduleAutoPush();
   });
   document.getElementById("genOneBtn").addEventListener("click", ()=>generateForClient(activeClientId));
-  document.getElementById("printOneBtn").addEventListener("click", ()=>generateForClient(activeClientId, { share:true }));
+  document.getElementById("saveOneBtn").addEventListener("click", ()=>generateForClient(activeClientId, { photo:true }));
   const pn = document.getElementById("partNom"), pt = document.getElementById("partTva");
   if(pn) pn.addEventListener("input", ()=>{ setPartOpts(activeClientId, {nom:pn.value}); scheduleAutoPush(); });
   if(pt) pt.addEventListener("change", ()=>{ setPartOpts(activeClientId, {tva:pt.checked}); scheduleAutoPush(); });
@@ -4088,19 +4088,77 @@ function savePdfRobust(doc, filename){
 }
 
 
-// ---------- IMPRIMER (feuille de partage : Phomemo, Imprimer/AirPrint…) ----------
-// Une page web ne peut pas parler à l'imprimante Bluetooth : on ouvre la feuille de partage du
-// téléphone avec le PDF joint, et on choisit Phomemo. À appeler directement dans l'appui sur le bouton
-// (sans attente avant), sinon l'iPhone refuse le partage. Sans partage possible : le PDF s'ouvre.
-function sharePdfToPrint(doc, filename){
-  let file = null;
-  try{ file = new File([doc.output("blob")], filename, { type:"application/pdf" }); }catch(e){}
-  if(!file || !navigator.canShare || !navigator.canShare({ files:[file] })){ savePdfRobust(doc, filename); return; }
-  navigator.share({ files:[file] }).catch(err=>{
-    if(err && err.name === "AbortError") return; // feuille de partage refermée
-    console.error("Partage impossible :", err);
-    savePdfRobust(doc, filename);
-  });
+// ---------- ENREGISTRER LE BON DANS PHOTOS (image, à imprimer ensuite avec Phomemo) ----------
+// BonImages reçoit les mêmes ordres de dessin que jsPDF (voir buildPdf) et en fait une image PNG par
+// page A4 : le bon est donc identique au PDF. Si buildPdf utilise une nouvelle méthode, l'ajouter ici.
+const LOGO_IMG = new Image(); LOGO_IMG.src = LOGO_DATAURI; // chargé d'avance : le dessin se fait sans attente
+class BonImages{
+  constructor(){
+    this.pages = []; this.cur = -1; this.label = "bon"; // 0 page : buildPdf ajoute lui-même la première
+    this.st = { bold:false, italic:false, size:10, color:0, draw:0, lw:0.2 };
+    this.m = new window.jspdf.jsPDF({ unit:"mm", format:"a4" }); // sert à mesurer le texte comme dans le PDF
+  }
+  addPage(){ this.pages.push({ label:this.label, ops:[] }); this.cur = this.pages.length-1; }
+  getNumberOfPages(){ return this.pages.length; }
+  setPage(n){ this.cur = n-1; }
+  setFont(f, style){ this.st.bold = /bold/.test(style); this.st.italic = /italic/.test(style); this.m.setFont(f, style); }
+  setFontSize(s){ this.st.size = s; this.m.setFontSize(s); }
+  setTextColor(c){ this.st.color = c; }
+  setDrawColor(c){ this.st.draw = c; }
+  setLineWidth(w){ this.st.lw = w; }
+  splitTextToSize(s, w){ return this.m.splitTextToSize(s, w); }
+  op(o){ this.pages[this.cur].ops.push(Object.assign({}, this.st, o)); }
+  text(s, x, y, o){ s = String(s); if(s) this.op({ k:"t", s, x, y, right:!!(o && o.align==="right"), w:this.m.getTextWidth(s) }); }
+  line(x1, y1, x2, y2){ this.op({ k:"l", x1, y1, x2, y2 }); }
+  addImage(d, f, x, y, w, h){ this.op({ k:"i", x, y, w, h }); }
+  files(){
+    const S = 10, cv = document.createElement("canvas"); // 10 points par mm = 254 dpi
+    cv.width = 210*S; cv.height = 297*S;
+    const c = cv.getContext("2d"), seen = {};
+    const out = this.pages.map(p=>{
+      c.setTransform(S,0,0,S,0,0); c.fillStyle = "#fff"; c.fillRect(0,0,210,297);
+      p.ops.forEach(o=>{
+        if(o.k==="i"){ try{ c.drawImage(LOGO_IMG, o.x, o.y, o.w, o.h); }catch(e){} return; }
+        if(o.k==="l"){ c.strokeStyle = `rgb(${o.draw},${o.draw},${o.draw})`; c.lineWidth = o.lw; c.beginPath(); c.moveTo(o.x1,o.y1); c.lineTo(o.x2,o.y2); c.stroke(); return; }
+        c.save();
+        c.translate(o.right ? o.x-o.w : o.x, o.y); c.scale(0.01,0.01);
+        c.font = `${o.italic?"italic ":""}${o.bold?"bold ":""}${o.size*35.2778}px Helvetica, Arial, sans-serif`;
+        c.fillStyle = `rgb(${o.color},${o.color},${o.color})`;
+        const w = c.measureText(o.s).width; if(w>0) c.scale(o.w*100/w, 1); // même largeur que dans le PDF
+        c.fillText(o.s, 0, 0); c.restore();
+      });
+      const bin = atob(cv.toDataURL("image/png").split(",")[1]), u8 = new Uint8Array(bin.length);
+      for(let i=0;i<bin.length;i++) u8[i] = bin.charCodeAt(i);
+      const n = seen[p.label] = (seen[p.label]||0)+1;
+      return new File([u8], p.label + (n>1 ? "_page"+n : "") + ".png", { type:"image/png" });
+    });
+    cv.width = cv.height = 0; // rend la mémoire tout de suite (iPhone)
+    return out;
+  }
+}
+// Le téléphone n'autorise pas une page web à écrire seule dans Photos : on ouvre la feuille de partage,
+// où l'on touche « Enregistrer l'image » (Save Image). Si elle est refusée (dessin trop long, appareil
+// sans partage), les images s'affichent avec un bouton pour réessayer.
+function saveImagesToPhotos(imgs){
+  const files = imgs.files();
+  const can = !!(navigator.canShare && navigator.canShare({ files }));
+  if(!can){ showBonImages(files, false); return; }
+  navigator.share({ files }).catch(err=>{ if(!(err && err.name==="AbortError")) showBonImages(files, true); });
+}
+function showBonImages(files, can){
+  const old = document.getElementById("bonImgOverlay"); if(old) old.remove();
+  const urls = files.map(f=>URL.createObjectURL(f));
+  const o = document.createElement("div"); o.id = "bonImgOverlay";
+  o.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:9999;overflow:auto;padding:max(16px,env(safe-area-inset-top)) 16px 32px";
+  o.innerHTML = `<div style="max-width:520px;margin:0 auto">
+    ${can ? `<button class="btn btn-accent btn-block" id="biShare">💾 Enregistrer dans Photos (${files.length})</button>` : ""}
+    <button class="btn btn-block" id="biClose">Fermer</button>
+    <div class="sub" style="margin:12px 0">${can ? "Ou appuyez" : "Appuyez"} longtemps sur l'image pour l'enregistrer.</div>
+    ${urls.map((u,i)=>`<img src="${u}" alt="${esc(files[i].name)}" style="width:100%;display:block;margin-bottom:12px;border-radius:6px">`).join("")}</div>`;
+  document.body.appendChild(o);
+  const close = ()=>{ o.remove(); urls.forEach(u=>URL.revokeObjectURL(u)); };
+  document.getElementById("biClose").addEventListener("click", close);
+  if(can) document.getElementById("biShare").addEventListener("click", ()=>{ navigator.share({ files }).then(close).catch(()=>{}); });
 }
 
 // ---------- ENVOI D'UN BON PAR E-MAIL ----------
@@ -4199,8 +4257,8 @@ function openSendBon(numero){
 function historyDates(){
   return [...new Set(state.history.map(h=>h.date).filter(Boolean))].sort().reverse();
 }
-// share : envoi vers l'imprimante par la feuille de partage (Phomemo = recto seul, donc sans pages blanches).
-function printTourneeBons(dateIso, share){
+// photo : une image par page, à enregistrer dans Photos (sans pages blanches), au lieu du PDF.
+function printTourneeBons(dateIso, photo){
   if(!window.jspdf || !window.jspdf.jsPDF){
     alert("Le générateur de PDF n'a pas pu se charger. Vérifiez la connexion, puis rouvrez l'application.");
     return;
@@ -4214,20 +4272,21 @@ function printTourneeBons(dateIso, share){
     .sort((a,b)=> (rank(a.clientId)-rank(b.clientId)) || String(a.clientNom||"").localeCompare(String(b.clientNom||"")) || (Number(a.numero)-Number(b.numero)))
     .forEach(h=>{ const k = h.clientId || ("nom:"+h.clientNom); if(!byClient.has(k)) byClient.set(k, []); byClient.get(k).push(h); });
   try{
-    let doc = null;
+    let doc = photo ? new BonImages() : null;
     const groups = [...byClient.values()];
     groups.forEach((list, gi)=>{
       let pagesClient = 0;
       list.forEach(h=>{
         const c = state.clients.find(x=>x.id===h.clientId) || {nom:h.clientNom};
+        if(photo) doc.label = h.numero + "_" + (h.destNom||h.clientNom||"client").replace(/[^a-z0-9]+/gi,"_");
         const r = buildPdf(c, h.lines, {numero:h.numero, date:h.date, semaine:h.semaine, frais:h.fraisLivraison, destNom:h.destNom, tva:h.tva}, doc);
         doc = r.doc;
         pagesClient += r.nbPages;
       });
       // Nombre impair de pages : page blanche, pour que le client suivant démarre sur un recto.
-      if(!share && pagesClient % 2 === 1 && gi < groups.length-1) doc.addPage();
+      if(!photo && pagesClient % 2 === 1 && gi < groups.length-1) doc.addPage();
     });
-    (share ? sharePdfToPrint : savePdfRobust)(doc, `Bons_tournee_${dateIso}.pdf`);
+    if(photo) saveImagesToPhotos(doc); else savePdfRobust(doc, `Bons_tournee_${dateIso}.pdf`);
   }catch(err){
     console.error("Erreur impression groupée :", err);
     alert("L'impression groupée a échoué : " + (err && err.message ? err.message : err));
@@ -4273,9 +4332,12 @@ function generateForClient(clientId, opts){
     const existingIdx = state.history.findIndex(h=>h.clientId===clientId && h.date===meta.date);
     const numero = existingIdx >= 0 ? state.history[existingIdx].numero : nextNumero(state.tournee.date);
     meta.numero = numero;
-    const { doc, totalProduits } = buildPdf(client, lines, meta);
     const safeName = ((meta.destNom && meta.destNom.trim()) || client.nom || "client").replace(/[^a-z0-9]+/gi,"_");
-    if(!silent) (opts && opts.share ? sharePdfToPrint : savePdfRobust)(doc, `${numero}_${safeName}.pdf`);
+    const imgs = opts && opts.photo ? new BonImages() : undefined;
+    if(imgs) imgs.label = numero + "_" + safeName;
+    const { doc, totalProduits } = buildPdf(client, lines, meta, imgs);
+    if(imgs) saveImagesToPhotos(imgs);
+    else if(!silent) savePdfRobust(doc, `${numero}_${safeName}.pdf`);
 
     const entry = {
       numero, clientId, clientNom: client.nom, destNom: meta.destNom || "", tva: meta.tva || 0,
@@ -4295,7 +4357,7 @@ function generateForClient(clientId, opts){
 }
 // Tous les clients : les bons sont créés dans l'ordre de la tournée, puis UN SEUL PDF qui les regroupe est ouvert
 // (l'iPhone n'ouvre qu'un PDF par appui : avant, seul le 1er client s'ouvrait et les autres demandaient une autorisation).
-function genAllBons(share){
+function genAllBons(photo){
   const msg = document.getElementById("genAllMsg");
   const ids = new Set(state.products.map(p=>p.clientId));
   const toGen = sortedClients().filter(c => ids.has(c.id));
@@ -4303,15 +4365,15 @@ function genAllBons(share){
   if(!window.jspdf || !window.jspdf.jsPDF){ alert("Le générateur de PDF n'a pas pu se charger. Vérifiez la connexion, puis rouvrez l'application."); return; }
   const faits = [], rates = [];
   toGen.forEach(c=>{ const r = generateForClient(c.id, { silent:true }) || {}; (r.ok ? faits : rates).push({ c, err:r.err }); });
-  if(faits.length) printTourneeBons(state.tournee.date, share);
+  if(faits.length) printTourneeBons(state.tournee.date, photo);
   if(typeof renderHistory==="function") try{ renderHistory(); }catch(e){}
   if(msg){
-    msg.innerHTML = `✅ ${faits.length} bon${faits.length>1?"s":""} créé${faits.length>1?"s":""} (un seul PDF, dans l'ordre de la tournée).`
+    msg.innerHTML = `✅ ${faits.length} bon${faits.length>1?"s":""} créé${faits.length>1?"s":""} (${photo ? "une image par page" : "un seul PDF"}, dans l'ordre de la tournée).`
       + (rates.length ? `<div class="warn" style="margin-top:8px"><strong>⚠️ ${rates.length} client${rates.length>1?"s":""} sans bon</strong> (champs à compléter dans « Recevoir les produits ») :<br>` + rates.map(x=>`<strong>${esc(x.c.nom)}</strong><br>${esc(x.err||"").replace(/\n/g,"<br>")}`).join("<br><br>") + `</div>` : "");
   }
 }
 document.getElementById("genAllBtn").addEventListener("click", ()=>genAllBons(false));
-document.getElementById("printAllBtn").addEventListener("click", ()=>genAllBons(true));
+document.getElementById("saveAllBtn").addEventListener("click", ()=>genAllBons(true));
 
 // ---------- SAVE / LOAD (fichier JSON, car la page ne garde rien d'une visite à l'autre) ----------
 document.getElementById("exportDataBtn").addEventListener("click", ()=>{
