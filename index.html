@@ -474,6 +474,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
   .btn-ghost[data-action*="elete"],.btn-ghost[data-action*="emove"]{color:var(--danger);border-color:rgba(255,106,95,.45)}
   .btn-sm{min-height:44px;padding:8px 14px;font-size:.96rem}
   .btn-block{display:block;width:100%;margin-top:12px}
+  .gen-row{display:flex;gap:10px;margin:12px 0}
+  .gen-row .btn{flex:1 1 0;min-width:0;padding:14px 8px;font-size:1rem}
   #newTourneeBtn.btn-accent{background:var(--danger);color:#fff;border-color:var(--danger)}
   .product-title{font-weight:700;font-size:1.1rem}
   .meta{color:var(--muted);font-size:.93rem;margin-top:5px}
@@ -649,7 +651,10 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     <div class="card" style="margin-top:22px">
       <strong>Tous les clients d'un coup</strong>
       <div class="sub" style="margin:4px 0 4px">Crée en une fois le bon de chaque client qui a des produits.</div>
-      <button class="btn btn-block" id="genAllBtn">📄 Générer tous les PDF</button>
+      <div class="gen-row">
+        <button class="btn" id="genAllBtn">📄 Générer tout</button>
+        <button class="btn" id="printAllBtn">🖨️ Imprimer tout</button>
+      </div>
       <div class="sub" id="genAllMsg" style="margin-top:8px"></div>
     </div>
     <button class="btn btn-ghost btn-block" data-tab="reception">← Retour : recevoir des produits</button>
@@ -779,7 +784,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     <div class="card helpcard"><strong>Pendant la tournée</strong>
       <div class="sub" style="margin-top:6px;line-height:1.55">
         <b>📥 Recevoir les produits</b> : pour chaque produit du bon fournisseur, choisissez le client, puis le produit dans le catalogue (il pré-remplit origine, N° ABT, atelier, trace, halal, prix). Il reste à saisir la quantité, le poids, le lot (et le prix s'il n'est pas pré-rempli).<br>
-        <b>🧾 Préparer les bons</b> : choisissez un client, vérifiez le sous-total en haut, puis « Générer le PDF ». Si un champ obligatoire est vide, une alerte vous dit lequel.<br>
+        <b>🧾 Préparer les bons</b> : choisissez un client, vérifiez le sous-total en haut, puis « Générer » (ouvre le PDF) ou « Imprimer » (choisissez Phomemo dans la liste). Si un champ obligatoire est vide, une alerte vous dit lequel.<br>
         Le bon est remis au client à la livraison. Il est enregistré dans « Bons déjà faits ».
       </div>
     </div>
@@ -3704,8 +3709,12 @@ function currentLines(){
 function renderGenerateTop(){
   const el = document.getElementById("generateTop");
   const lines = currentLines();
-  el.innerHTML = `<button class="btn btn-accent btn-block" id="genTopBtn" style="font-size:1rem;padding:14px">📄 Générer le PDF (${lines.length} ligne${lines.length>1?"s":""})</button>`;
+  el.innerHTML = `<div class="gen-row">
+    <button class="btn btn-accent" id="genTopBtn">📄 Générer (${lines.length})</button>
+    <button class="btn" id="printTopBtn">🖨️ Imprimer</button>
+  </div>`;
   document.getElementById("genTopBtn").addEventListener("click", ()=>generateForClient(activeClientId));
+  document.getElementById("printTopBtn").addEventListener("click", ()=>generateForClient(activeClientId, { share:true }));
 }
 
 function renderClientCard(){
@@ -3798,7 +3807,10 @@ function renderOrderArea(){
     <div class="total-line" id="totalLine1">Produits HT : ${total.toFixed(2)} € &nbsp;+&nbsp; Livraison HT : ${(parseFloat(frais)||0).toFixed(2)} €</div>
     <div class="total-line" id="totalLine2">Total HT : ${totalGeneral.toFixed(2)} €</div>
     <button class="btn btn-accent btn-block" id="addLineHereBtn">+ Ajouter un produit pour ce client</button>
-    <button class="btn btn-block" id="genOneBtn">Générer le PDF de ce client</button>
+    <div class="gen-row">
+      <button class="btn" id="genOneBtn">📄 Générer</button>
+      <button class="btn" id="printOneBtn">🖨️ Imprimer</button>
+    </div>
   `;
 
   el.querySelectorAll('input[data-f]').forEach(inp=>{
@@ -3844,6 +3856,7 @@ function renderOrderArea(){
     scheduleAutoPush();
   });
   document.getElementById("genOneBtn").addEventListener("click", ()=>generateForClient(activeClientId));
+  document.getElementById("printOneBtn").addEventListener("click", ()=>generateForClient(activeClientId, { share:true }));
   const pn = document.getElementById("partNom"), pt = document.getElementById("partTva");
   if(pn) pn.addEventListener("input", ()=>{ setPartOpts(activeClientId, {nom:pn.value}); scheduleAutoPush(); });
   if(pt) pt.addEventListener("change", ()=>{ setPartOpts(activeClientId, {tva:pt.checked}); scheduleAutoPush(); });
@@ -4075,6 +4088,21 @@ function savePdfRobust(doc, filename){
 }
 
 
+// ---------- IMPRIMER (feuille de partage : Phomemo, Imprimer/AirPrint…) ----------
+// Une page web ne peut pas parler à l'imprimante Bluetooth : on ouvre la feuille de partage du
+// téléphone avec le PDF joint, et on choisit Phomemo. À appeler directement dans l'appui sur le bouton
+// (sans attente avant), sinon l'iPhone refuse le partage. Sans partage possible : le PDF s'ouvre.
+function sharePdfToPrint(doc, filename){
+  let file = null;
+  try{ file = new File([doc.output("blob")], filename, { type:"application/pdf" }); }catch(e){}
+  if(!file || !navigator.canShare || !navigator.canShare({ files:[file] })){ savePdfRobust(doc, filename); return; }
+  navigator.share({ files:[file] }).catch(err=>{
+    if(err && err.name === "AbortError") return; // feuille de partage refermée
+    console.error("Partage impossible :", err);
+    savePdfRobust(doc, filename);
+  });
+}
+
 // ---------- ENVOI D'UN BON PAR E-MAIL ----------
 // Le téléphone ouvre sa feuille de partage avec le PDF joint : on choisit « Mail » (compte
 // meateat@outlook.fr configuré dans l'appli Mail du téléphone). Une page web ne peut pas
@@ -4171,7 +4199,8 @@ function openSendBon(numero){
 function historyDates(){
   return [...new Set(state.history.map(h=>h.date).filter(Boolean))].sort().reverse();
 }
-function printTourneeBons(dateIso){
+// share : envoi vers l'imprimante par la feuille de partage (Phomemo = recto seul, donc sans pages blanches).
+function printTourneeBons(dateIso, share){
   if(!window.jspdf || !window.jspdf.jsPDF){
     alert("Le générateur de PDF n'a pas pu se charger. Vérifiez la connexion, puis rouvrez l'application.");
     return;
@@ -4196,9 +4225,9 @@ function printTourneeBons(dateIso){
         pagesClient += r.nbPages;
       });
       // Nombre impair de pages : page blanche, pour que le client suivant démarre sur un recto.
-      if(pagesClient % 2 === 1 && gi < groups.length-1) doc.addPage();
+      if(!share && pagesClient % 2 === 1 && gi < groups.length-1) doc.addPage();
     });
-    savePdfRobust(doc, `Bons_tournee_${dateIso}.pdf`);
+    (share ? sharePdfToPrint : savePdfRobust)(doc, `Bons_tournee_${dateIso}.pdf`);
   }catch(err){
     console.error("Erreur impression groupée :", err);
     alert("L'impression groupée a échoué : " + (err && err.message ? err.message : err));
@@ -4246,7 +4275,7 @@ function generateForClient(clientId, opts){
     meta.numero = numero;
     const { doc, totalProduits } = buildPdf(client, lines, meta);
     const safeName = ((meta.destNom && meta.destNom.trim()) || client.nom || "client").replace(/[^a-z0-9]+/gi,"_");
-    if(!silent) savePdfRobust(doc, `${numero}_${safeName}.pdf`);
+    if(!silent) (opts && opts.share ? sharePdfToPrint : savePdfRobust)(doc, `${numero}_${safeName}.pdf`);
 
     const entry = {
       numero, clientId, clientNom: client.nom, destNom: meta.destNom || "", tva: meta.tva || 0,
@@ -4266,7 +4295,7 @@ function generateForClient(clientId, opts){
 }
 // Tous les clients : les bons sont créés dans l'ordre de la tournée, puis UN SEUL PDF qui les regroupe est ouvert
 // (l'iPhone n'ouvre qu'un PDF par appui : avant, seul le 1er client s'ouvrait et les autres demandaient une autorisation).
-document.getElementById("genAllBtn").addEventListener("click", ()=>{
+function genAllBons(share){
   const msg = document.getElementById("genAllMsg");
   const ids = new Set(state.products.map(p=>p.clientId));
   const toGen = sortedClients().filter(c => ids.has(c.id));
@@ -4274,13 +4303,15 @@ document.getElementById("genAllBtn").addEventListener("click", ()=>{
   if(!window.jspdf || !window.jspdf.jsPDF){ alert("Le générateur de PDF n'a pas pu se charger. Vérifiez la connexion, puis rouvrez l'application."); return; }
   const faits = [], rates = [];
   toGen.forEach(c=>{ const r = generateForClient(c.id, { silent:true }) || {}; (r.ok ? faits : rates).push({ c, err:r.err }); });
-  if(faits.length) printTourneeBons(state.tournee.date);
+  if(faits.length) printTourneeBons(state.tournee.date, share);
   if(typeof renderHistory==="function") try{ renderHistory(); }catch(e){}
   if(msg){
     msg.innerHTML = `✅ ${faits.length} bon${faits.length>1?"s":""} créé${faits.length>1?"s":""} (un seul PDF, dans l'ordre de la tournée).`
       + (rates.length ? `<div class="warn" style="margin-top:8px"><strong>⚠️ ${rates.length} client${rates.length>1?"s":""} sans bon</strong> (champs à compléter dans « Recevoir les produits ») :<br>` + rates.map(x=>`<strong>${esc(x.c.nom)}</strong><br>${esc(x.err||"").replace(/\n/g,"<br>")}`).join("<br><br>") + `</div>` : "");
   }
-});
+}
+document.getElementById("genAllBtn").addEventListener("click", ()=>genAllBons(false));
+document.getElementById("printAllBtn").addEventListener("click", ()=>genAllBons(true));
 
 // ---------- SAVE / LOAD (fichier JSON, car la page ne garde rien d'une visite à l'autre) ----------
 document.getElementById("exportDataBtn").addEventListener("click", ()=>{
